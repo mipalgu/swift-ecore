@@ -1361,7 +1361,7 @@ public actor ResourceSet {
     ///   - referrer: The URI of the document that holds the reference, or `nil` if it is not known.
     /// - Returns: The element, or `nil` if the document cannot be provided as native metamodel
     ///   objects or holds no element that the fragment identifies.
-    func nativeElement(for proxy: ResourceProxy, from referrer: String? = nil) async -> (any EObject)? {
+    package func nativeElement(for proxy: ResourceProxy, from referrer: String? = nil) async -> (any EObject)? {
         if let referrer, refusesLocalDocument(proxy.uri, referencedFrom: referrer) { return nil }
         let uri = URIReference.canonicalise(proxy.uri)
         let target: Resource?
