@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ecore:EPackage xmi:version="2.0" xmlns:xmi="http://www.omg.org/XMI" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xmlns:ecore="http://www.eclipse.org/emf/2002/Ecore" name="scene" nsURI="http://example.org/multifile/scene" nsPrefix="scene">
+  <eClassifiers xsi:type="ecore:EClass" name="Sphere" eSuperTypes="shapes.ecore#//Circle"/>
+  <eClassifiers xsi:type="ecore:EClass" name="Scene" eSuperTypes="base.ecore#//Named">
+    <eStructuralFeatures xsi:type="ecore:EReference" name="drawings" upperBound="-1" eType="ecore:EClass shapes.ecore#//Drawing" containment="true"/>
+  </eClassifiers>
+</ecore:EPackage>

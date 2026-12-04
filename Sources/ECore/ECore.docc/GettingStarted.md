@@ -471,6 +471,29 @@ the writer choose. A proxy in the set that named the previous URI names the new 
 resource the URI of another resource of its set throws ``ResourceSetError/uriInUse(_:)`` and
 changes nothing, and a document that cannot be rendered or written leaves the URI as it was.
 
+### Metamodels Split Over Several Documents
+
+``ModelIO/registerMetamodels(at:in:options:registry:)`` loads the documents of a metamodel into
+one resource set, so that a class keeps its identity in every document that extends or uses it.
+A document that another refers to, such as `base.ecore` in `base.ecore#//Named`, is loaded once.
+A reference by the namespace URI of a package, such as `http://example.org/base#//Named`,
+resolves against the document of that package among those given, whatever their order (see
+``ResourceSet/mapNamespaceURIs(ofMetamodelsAt:)``), or against the document that the URI map
+names for it (see ``EcoreLoadOptions/uriMap``). Only Ecore documents in XMI and metamodels in
+JSON are scanned for their namespace URIs in this way; a metamodel in another format, such as
+KM3 or Emfatic, is found by its namespace URI once it has been loaded, so it is given before the
+documents that refer to it. Of two documents whose packages have the same namespace URI, the
+first keeps it, and the later one is loaded with a warning. Documents that refer to each other
+in a cycle are loaded once each, and the references that close the cycle resolve to the real
+classifiers once all of them are available. Loads into one resource set from several tasks run
+one after another.
+
+The references of a document to another document that cannot be resolved are reported with
+one warning in ``Resource/loadDiagnostics`` for each document that they name (see
+``EcoreLoadDiagnostic/unresolvedReference``): it gives the number of references, the first
+element that holds one and why the document was not read, and lists every reference as a
+related diagnostic.
+
 ## Models and Metamodels as JSON
 
 ``JSONParser`` builds objects from the metamodels registered with a ``ResourceSet``: `eClass`

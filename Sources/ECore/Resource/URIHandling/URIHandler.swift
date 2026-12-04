@@ -5,6 +5,7 @@
 //  Created by Rene Hexel on 5/10/2026.
 //  Copyright © 2026 Rene Hexel. All rights reserved.
 //
+import EMFBase
 import Foundation
 
 /// Reads and writes the documents that URIs name.
@@ -63,6 +64,44 @@ public enum URIHandlerError: Error, Sendable, Equatable {
     ///
     /// The associated values are the URI and a description of the underlying failure.
     case writeFailed(String, String)
+}
+
+extension URIHandlerError: CustomStringConvertible {
+    /// A sentence that names the URI and explains the failure.
+    ///
+    /// The sentence names every URI without its user information (see
+    /// ``DocumentLocation/redactingUserInformation(in:)``), so that credentials in a URI are
+    /// never echoed, even if the error carries them.
+    public var description: String {
+        let sentence: String
+        switch self {
+        case .invalidURI(let uri): sentence = "The URI \(uri) is not valid"
+        case .notFound(let uri): sentence = "No document exists at \(uri)"
+        case .readFailed(let uri, let reason): sentence = "The document at \(uri) cannot be read: \(reason)"
+        case .writeFailed(let uri, let reason): sentence = "The document at \(uri) cannot be written: \(reason)"
+        }
+        return DocumentLocation.redactingUserInformation(in: sentence)
+    }
+}
+
+extension URIHandlerError: LocalizedError {
+    /// A sentence that names the URI and explains the failure.
+    ///
+    /// It is the ``description`` of the error, which names no user information of a URI.
+    public var errorDescription: String? { description }
+
+    /// A short phrase in lowercase that says why the document was not read or written.
+    ///
+    /// The phrase names no URI, so that a message about a document can name the document
+    /// itself and add the phrase, such as `remote loading is not allowed` or `HTTP status 404`.
+    public var failureReason: String? {
+        switch self {
+        case .invalidURI: return "the URI is not valid"
+        case .notFound: return "the document does not exist"
+        case .readFailed: return "the document cannot be read"
+        case .writeFailed: return "the document cannot be written"
+        }
+    }
 }
 
 // MARK: - File handler

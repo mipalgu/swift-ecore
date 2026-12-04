@@ -216,6 +216,7 @@ public enum GenModelResource {
             guard let root = await resource.getRootObjects().first else {
                 throw XMIError.noRootObject
             }
+            if let loaded = root as? EPackage { return loaded }
             let package = try await resource.createEPackage(from: root)
             await resourceSet.registerMetamodel(package, uri: package.nsURI)
             return package

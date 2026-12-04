@@ -176,6 +176,11 @@ public enum ModelIO {
     /// ``ResourceSet/loadEcoreResource(uri:options:)``). A document that has been loaded into
     /// the resource set already is not read again.
     ///
+    /// Before any document is loaded, the namespace URIs of the root packages of the documents
+    /// are mapped to them (see ``ResourceSet/mapNamespaceURIs(ofMetamodelsAt:)``), so that a
+    /// reference by namespace URI from one document to another resolves whatever the order in
+    /// which the documents are given.
+    ///
     /// - Parameters:
     ///   - urls: The locations of the metamodel documents, in registration order.
     ///   - resourceSet: The resource set with which the metamodels are registered.
@@ -189,6 +194,8 @@ public enum ModelIO {
         at urls: [URL], in resourceSet: ResourceSet, options: EcoreLoadOptions = EcoreLoadOptions(),
         registry: ModelFormatRegistry = .shared
     ) async throws -> [EPackage] {
+        await resourceSet.applyURIMap(of: options)
+        await resourceSet.mapNamespaceURIs(ofMetamodelsAt: urls)
         var packages: [EPackage] = []
         for url in urls {
             packages += try await registerMetamodel(at: url, in: resourceSet, options: options, registry: registry)
@@ -209,7 +216,8 @@ public enum ModelIO {
         at url: URL, in resourceSet: ResourceSet, options: EcoreLoadOptions, registry: ModelFormatRegistry
     ) async throws -> [EPackage] {
         let uri = URIReference.canonicalise(url.absoluteString)
-        if let existing = await resourceSet.resources[uri] {
+        await resourceSet.applyURIMap(of: options)
+        if let existing = await resourceSet.loadedResource(at: uri) {
             return await registerRootPackages(of: existing, in: resourceSet)
         }
         let claiming = await registry.handler(for: url)
@@ -268,7 +276,8 @@ public enum ModelIO {
     /// Registers the root packages of a resource as metamodels.
     ///
     /// Each root package with a namespace URI is registered under that URI, replacing a
-    /// package registered earlier. A root package without one is not registered here; see
+    /// package registered earlier, unless the namespace URI belongs to another document (see
+    /// ``ResourceSet/mapNamespaceURIs(ofMetamodelsAt:)``). A root package without one is not registered here; see
     /// ``registerUnnamespacedPackages(_:of:in:)``.
     ///
     /// - Parameters:
@@ -278,6 +287,7 @@ public enum ModelIO {
     static func registerRootPackages(of resource: Resource, in resourceSet: ResourceSet) async -> [EPackage] {
         let packages = await resource.getRootObjects().compactMap { $0 as? EPackage }
         for package in packages where !package.nsURI.isEmpty {
+            guard await resourceSet.ownsNamespace(package.nsURI, document: resource.uri) else { continue }
             await resourceSet.registerMetamodel(package)
         }
         return packages

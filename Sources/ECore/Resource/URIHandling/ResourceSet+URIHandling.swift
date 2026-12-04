@@ -43,9 +43,10 @@ extension ResourceSet {
     ///
     /// - Parameter uri: The logical URI of the document.
     /// - Returns: The bytes of the document.
-    /// - Throws: ``URIHandlerError`` or the error of a file read.
+    /// - Throws: The error of the URI map if it gives no physical URI, ``URIHandlerError`` or
+    ///   the error of a file read.
     func readDocument(uri: String) async throws -> Data {
-        let physical = convertURI(uri)
+        let physical = try physicalURI(forReading: uri)
         let handler = uriHandler(for: physical)
         do {
             return try await handler.read(physical)
@@ -62,9 +63,10 @@ extension ResourceSet {
     /// - Parameters:
     ///   - data: The bytes of the document.
     ///   - uri: The logical URI of the document.
-    /// - Throws: ``URIHandlerError`` or the error of a file write.
+    /// - Throws: The error of the URI map if it gives no physical URI, ``URIHandlerError`` or
+    ///   the error of a file write.
     func writeDocument(_ data: Data, to uri: String) async throws {
-        let physical = convertURI(URIReference.canonicalise(uri))
+        let physical = try physicalURI(forReading: URIReference.canonicalise(uri))
         let handler = uriHandler(for: physical)
         do {
             try await handler.write(data, to: physical)

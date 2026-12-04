@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ecore:EPackage xmi:version="2.0" xmlns:xmi="http://www.omg.org/XMI" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xmlns:ecore="http://www.eclipse.org/emf/2002/Ecore" name="shapes" nsURI="http://example.org/multifile/shapes" nsPrefix="shapes">
+  <eClassifiers xsi:type="ecore:EClass" name="Shape" abstract="true">
+    <eSuperTypes href="base.ecore#//Named"/>
+    <eOperations name="check">
+      <eType xsi:type="ecore:EClass" href="base.ecore#//Tag"/>
+      <eExceptions xsi:type="ecore:EClass" href="base.ecore#//Failure"/>
+    </eOperations>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="tags" upperBound="-1" containment="true">
+      <eType xsi:type="ecore:EClass" href="base.ecore#//Tag"/>
+    </eStructuralFeatures>
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="label">
+      <eType xsi:type="ecore:EDataType" href="base.ecore#//Label"/>
+    </eStructuralFeatures>
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="kind">
+      <eType xsi:type="ecore:EEnum" href="base.ecore#//Kind"/>
+    </eStructuralFeatures>
+  </eClassifiers>
+  <eClassifiers xsi:type="ecore:EClass" name="Circle">
+    <eSuperTypes href="#//Shape"/>
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="radius">
+      <eType xsi:type="ecore:EDataType" href="http://www.eclipse.org/emf/2002/Ecore#//EInt"/>
+    </eStructuralFeatures>
+  </eClassifiers>
+  <eClassifiers xsi:type="ecore:EClass" name="Drawing">
+    <eStructuralFeatures xsi:type="ecore:EReference" name="shapes" upperBound="-1" containment="true">
+      <eType xsi:type="ecore:EClass" href="#//Shape"/>
+    </eStructuralFeatures>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="items" upperBound="-1">
+      <eType xsi:type="ecore:EClass" href="base.ecore#//Named"/>
+    </eStructuralFeatures>
+  </eClassifiers>
+</ecore:EPackage>
