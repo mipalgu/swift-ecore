@@ -75,6 +75,7 @@ extension Resource {
             externalOpposites: converter.externalOpposites(in: parsed.values),
             unresolvedReferences: converter.unresolvedReferences(in: parsed.values),
             documentMetadata: ecoreDocumentMetadata)
+        package.origin?.unresolvedSuperTypePositions = converter.unresolvedSuperTypePositions(in: parsed.values)
         return package
     }
 
@@ -107,11 +108,12 @@ extension Resource {
         converter.localProxies = await resolveLocalProxies(converter.documentProxies())
         var packages = try converter.convertRoots(dynamic)
         let references = Dictionary(converter.external.map { ($0.value.id, $0.key) }, uniquingKeysWith: { first, _ in first })
-        let origin = EPackageOrigin(documentURI: uri, externalReferences: references,
+        var origin = EPackageOrigin(documentURI: uri, externalReferences: references,
             unresolvedTypes: converter.unresolvedTypes(in: parsed.values),
             externalOpposites: converter.externalOpposites(in: parsed.values),
             unresolvedReferences: converter.unresolvedReferences(in: parsed.values),
             documentMetadata: ecoreDocumentMetadata)
+        origin.unresolvedSuperTypePositions = converter.unresolvedSuperTypePositions(in: parsed.values)
         for index in packages.indices { packages[index].origin = origin }
         loadDiagnostics.removeAll {
             $0.code == EcoreLoadDiagnostic.unresolvedReference || $0.code == EcoreLoadDiagnostic.remoteDocumentNotRead
@@ -347,6 +349,25 @@ struct NativeMetamodelConverter {
                 }
                 if !proxies.isEmpty { result[object.id, default: [:]][feature] = proxies }
             }
+        }
+        return result
+    }
+
+    /// Where the unresolved supertypes of each class were written among its supertypes.
+    ///
+    /// - Parameter parsed: The parsed objects of the document.
+    /// - Returns: For each class with supertypes that ``unresolvedReferences(in:)`` keeps, the
+    ///   position of each of them among all the written supertypes, in the same order.
+    func unresolvedSuperTypePositions(in parsed: some Collection<DynamicEObject>) -> [EUUID: [Int]] {
+        var result: [EUUID: [Int]] = [:]
+        for object in parsed {
+            let positions = targets(object.eGet(EcoreFeatureName.eSuperTypes.rawValue)).enumerated().compactMap {
+                entry -> Int? in
+                guard case .external(let proxy) = entry.element, external[proxy] == nil, localProxies[proxy] == nil
+                else { return nil }
+                return entry.offset
+            }
+            if !positions.isEmpty { result[object.id] = positions }
         }
         return result
     }
