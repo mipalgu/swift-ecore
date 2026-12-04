@@ -26,6 +26,11 @@ import Foundation
 /// ``emfDate(from:)`` also reads the shorter forms that the Eclipse Modeling
 /// Framework reads, such as `2024-03-15` and `2024-03-15T10:30`, and
 /// ``emfString(from:)`` writes the canonical form that EMF writes.
+///
+/// The text form holds years of up to nine digits. A date before the first of these
+/// years is written as the first instant of year -999999999, a date after the last of
+/// them as the last millisecond of year 999999999, and a date whose time is not a
+/// number value (NaN) as the reference date, 2001-01-01T00:00:00Z.
 public enum EcoreDateCoding {
     /// Reads a date in any of the supported forms.
     ///
@@ -116,7 +121,12 @@ public enum EcoreDateCoding {
 
     private static func roundedToMilliseconds(_ date: EDate) -> (seconds: Int64, milliseconds: Int) {
         let interval = date.timeIntervalSinceReferenceDate
-        var seconds = Int64(interval.rounded(.down))
+        guard let whole = Int64(exactly: interval.rounded(.down)), writableIntervals.contains(whole) else {
+            if interval < 0 { return (writableIntervals.lowerBound + referenceDateOffset, 0) }
+            if interval > 0 { return (writableIntervals.upperBound + referenceDateOffset, lastMillisecond) }
+            return (referenceDateOffset, 0)
+        }
+        var seconds = whole
         var milliseconds = Int(((interval - Double(seconds)) * 1000).rounded())
         if milliseconds >= 1000 {
             seconds += 1
@@ -126,6 +136,19 @@ public enum EcoreDateCoding {
     }
 
     private static let referenceDateOffset = Int64(Date.timeIntervalBetween1970AndReferenceDate)
+
+    /// The last year that a written date has: the largest year of nine digits, the most
+    /// that the reader reads.
+    private static let lastWritableYear = 999_999_999
+
+    /// The last millisecond of a second.
+    private static let lastMillisecond = 999
+
+    /// The whole seconds since the reference date from the first instant of the first
+    /// writable year to the last second of the last writable year.
+    private static let writableIntervals: ClosedRange<Int64> =
+        (daysFromCivil(year: -lastWritableYear, month: 1, day: 1) * 86_400 - referenceDateOffset)
+        ... (daysFromCivil(year: lastWritableYear + 1, month: 1, day: 1) * 86_400 - referenceDateOffset - 1)
 
     private static func base(_ epochSeconds: Int64) -> String {
         let days = floorDiv(epochSeconds, 86_400)
