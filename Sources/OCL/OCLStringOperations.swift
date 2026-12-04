@@ -84,12 +84,12 @@ public func substring(
         throw OCLError.invalidArguments("substring requires a string, got \(type(of: string))")
     }
 
-    guard let startIdx = start as? EInt else {
+    guard let startIdx = OCLExactArithmetic.int(start) else {
         throw OCLError.invalidArguments(
             "substring start index must be an integer, got \(type(of: start))")
     }
 
-    guard let endIdx = end as? EInt else {
+    guard let endIdx = OCLExactArithmetic.int(end) else {
         throw OCLError.invalidArguments(
             "substring end index must be an integer, got \(type(of: end))")
     }
@@ -220,7 +220,7 @@ public func at(
         throw OCLError.invalidArguments("at requires a string, got \(type(of: string))")
     }
 
-    guard let idx = index as? EInt else {
+    guard let idx = OCLExactArithmetic.int(index) else {
         throw OCLError.invalidArguments("at index must be an integer, got \(type(of: index))")
     }
 

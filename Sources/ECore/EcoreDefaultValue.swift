@@ -137,8 +137,8 @@ public enum EcoreDefaultValue {
         case .eByte, .eByteObject: return EByte(literal)
         case .eShort, .eShortObject: return EShort(literal)
         case .eLong, .eLongObject: return ELong(literal)
-        case .eBigDecimal: return EBigDecimal(string: literal)
-        case .eBigInteger: return EBigInteger(literal)
+        case .eBigDecimal: return EcoreTypeConverter.exactBigDecimal(from: literal)
+        case .eBigInteger: return EcoreTypeConverter.exactBigInteger(from: literal)
         case .eChar, .eCharacterObject: return literal.count == 1 ? literal.first : nil
         case .eDate: return EcoreDateCoding.emfDate(from: literal)
         default: return nil

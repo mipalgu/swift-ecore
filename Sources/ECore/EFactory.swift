@@ -148,6 +148,10 @@ public struct EFactory: ENamedElement {
     /// - `EBoolean` → `Bool`
     /// - `EFloat` → `Float`
     /// - `EDouble` → `Double`
+    /// - `EBigInteger` → ``EBigInteger``, from an optional sign and decimal digits only
+    /// - `EBigDecimal` → the literal as it is, a `String`, so that no digit is lost; the
+    ///   readers of model documents give such values the number type that represents them
+    ///   faithfully (see ``EcoreNumber``)
     /// - `EDate` → `Date`, from any form that EMF reads, such as `2024-03-15` or
     ///   `2024-03-15T10:30:00.000+1000` (see ``EcoreDateCoding/emfDate(from:)``)
     /// - Custom data types (uses instanceClassName for reflection)
@@ -179,8 +183,8 @@ public struct EFactory: ENamedElement {
             return EShort(literal)
         case "ELong":
             return ELong(literal)
-        case "EBigInteger":
-            return EBigInteger(literal)
+        case EcoreDataType.eBigInteger.rawValue:
+            return EcoreTypeConverter.exactBigInteger(from: literal)
         case EcoreDataType.eDate.rawValue:
             return EcoreDateCoding.emfDate(from: literal)
         default:

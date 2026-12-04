@@ -4,6 +4,7 @@
 //
 //  Copyright © 2026 Rene Hexel. All rights reserved.
 //
+import BigInt
 public import EMFBase
 import Foundation
 import OrderedCollections
@@ -201,6 +202,7 @@ enum ValueList {
         case is [Character]: return [Character]()
         case is [Date]: return [Date]()
         case is [Decimal]: return [Decimal]()
+        case is [BigInt]: return [BigInt]()
         default: return [EUUID]()
         }
     }

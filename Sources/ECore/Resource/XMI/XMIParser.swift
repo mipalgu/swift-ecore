@@ -5,6 +5,7 @@
 //  Created by Rene Hexel on 4/12/2025.
 //  Copyright © 2025 Rene Hexel. All rights reserved.
 //
+import BigInt
 import EMFBase
 import Foundation
 import OrderedCollections
@@ -710,6 +711,15 @@ public actor XMIParser {
                 continue
             }
 
+            // Arbitrary precision numbers are read exactly, integers within the range of Int as Int
+            if let attribute = enhancedEClass.getStructuralFeature(name: attributeName) as? EAttribute,
+                Self.isExactNumberType(attribute.eType)
+            {
+                let value = Self.exactNumberValue(from: attributeValue, of: attribute.eType)
+                instance.eSet(attributeName, value: EcoreNumber.normalised(value))
+                continue
+            }
+
             // Use type inference to convert string to appropriate type
             let value = inferType(from: attributeValue)
             instance.eSet(attributeName, value: value)
@@ -803,6 +813,33 @@ public actor XMIParser {
         type.name == EcoreDataType.eDate.rawValue
     }
 
+    /// Whether a data type holds arbitrary precision numbers.
+    ///
+    /// - Parameter type: The attribute's type.
+    /// - Returns: `true` for `EBigInteger` and `EBigDecimal`.
+    private static func isExactNumberType(_ type: any EClassifier) -> Bool {
+        type.name == EcoreDataType.eBigInteger.rawValue || type.name == EcoreDataType.eBigDecimal.rawValue
+    }
+
+    /// Converts the text of an arbitrary precision number into a feature value.
+    ///
+    /// An `EBigInteger` is read from an optional sign and decimal digits; the callers
+    /// normalise it as ``EcoreNumber`` describes. An `EBigDecimal` is read as an `Int` or a
+    /// `Double` if that represents the text faithfully, and otherwise as a decimal number that
+    /// holds it exactly (see ``EcoreNumber``). Any other text is kept as it is, so that no
+    /// digit is lost and validation can report it.
+    ///
+    /// - Parameters:
+    ///   - text: The text of the value.
+    ///   - type: The attribute's type, `EBigInteger` or `EBigDecimal`.
+    /// - Returns: The number, or the text if no number represents it faithfully.
+    private static func exactNumberValue(from text: String, of type: any EClassifier) -> any EcoreValue {
+        let value: (any EcoreValue)? =
+            type.name == EcoreDataType.eBigInteger.rawValue
+            ? EcoreTypeConverter.exactBigInteger(from: text) : EcoreTypeConverter.decimalAttributeValue(from: text)
+        return value ?? text
+    }
+
     /// Converts the text of a date attribute into a feature value.
     ///
     /// The text may be in any form that EMF reads (see ``EcoreDateCoding/emfDate(from:)``).
@@ -817,11 +854,15 @@ public actor XMIParser {
     /// Converts the texts of an attribute written as child elements into a feature value.
     ///
     /// A single-valued attribute takes its only text; a many-valued attribute becomes an
-    /// array whose element type follows the declared type (strings or dates) or the
-    /// inferred type of the values (integers, doubles, booleans, or strings). The values
-    /// of an enumeration-typed attribute are the names of the literals that the texts
-    /// denote. Dates are read in the forms that EMF reads; if any text is not a date, the
-    /// values stay texts.
+    /// array whose element type follows the declared type (strings, dates or arbitrary
+    /// precision numbers) or the inferred type of the values (integers, doubles, booleans,
+    /// or strings). The values of an enumeration-typed attribute are the names of the
+    /// literals that the texts denote. Dates are read in the forms that EMF reads, and
+    /// arbitrary precision numbers exactly; if any text is not such a value, the values
+    /// stay texts. Arbitrary precision integers are normalised as ``EcoreNumber`` describes:
+    /// a single integer, or a list whose integers are all within the range of `Int`, holds
+    /// `Int` values. Arbitrary precision decimal numbers are `Int` or `Double` values where
+    /// those represent every text faithfully, and decimal numbers otherwise.
     ///
     /// - Parameters:
     ///   - texts: The text contents of the child elements, in document order.
@@ -839,6 +880,17 @@ public actor XMIParser {
             let values = texts.map(Self.dateValue(from:))
             if !attribute.isMany { return values.first ?? "" }
             if let dates = values as? [Date] { return dates }
+            return texts
+        }
+        if Self.isExactNumberType(attribute.eType) {
+            if !attribute.isMany {
+                return texts.first.map { EcoreNumber.normalised(Self.exactNumberValue(from: $0, of: attribute.eType)) } ?? ""
+            }
+            if attribute.eType.name == EcoreDataType.eBigDecimal.rawValue {
+                return EcoreTypeConverter.decimalAttributeValues(from: texts) ?? texts
+            }
+            let values = texts.map { Self.exactNumberValue(from: $0, of: attribute.eType) }
+            if let integers = values as? [EBigInteger] { return EcoreNumber.normalised(integers) }
             return texts
         }
         let inferred = texts.map { inferType(from: $0) }

@@ -228,10 +228,16 @@ extension EcoreValueArray: CustomReflectable {
 ///
 /// This function provides type-safe comparison for any two EcoreValue instances
 /// by attempting to cast to known types and falling back to string comparison.
+///
+/// Values of different types are not equal, except numbers: numbers of any two types, such
+/// as an `Int` and a `Double` or an ``EBigInteger`` and an ``EBigDecimal``, are equal if
+/// their exact values are, as ``EcoreNumber/compare(_:_:)`` finds them the same. Values of
+/// the same type are equal as that type defines it, so that a `Double` that is not a number
+/// value (NaN) is unequal to itself. Values that are equal hash alike (see ``hash(_:into:)``).
 public func areEqual(_ lhs: any EcoreValue, _ rhs: any EcoreValue) -> Bool {
-    // If types are different, they cannot be equal
+    // Values of different types are equal only if they are numbers of the same value
     guard type(of: lhs) == type(of: rhs) else {
-        return false
+        return EcoreNumber.compare(lhs, rhs) == .orderedSame
     }
 
     // Use switch pattern matching for type-safe comparison
@@ -278,45 +284,28 @@ public func areEqual(_ lhs: any EcoreValue, _ rhs: any EcoreValue) -> Bool {
 ///
 /// This function provides consistent hashing for EcoreValue instances
 /// by attempting to cast to known types and falling back to string hashing.
+/// Every number hashes as the `Double` nearest to its value, so that numbers that
+/// ``areEqual(_:_:)`` finds equal hash alike, whatever their types.
 public func hash(_ value: any EcoreValue, into hasher: inout Hasher) {
+    if EcoreNumber.kind(of: value) != nil, let number = EcoreNumber.double(value) {
+        hasher.combine(1)
+        hasher.combine(number)
+        return
+    }
     // Use switch pattern matching for type-safe hashing
     switch value {
     case let stringValue as String:
         hasher.combine(0)
         hasher.combine(stringValue)
-    case let intValue as Int:
-        hasher.combine(1)
-        hasher.combine(intValue)
     case let boolValue as Bool:
         hasher.combine(2)
         hasher.combine(boolValue)
-    case let floatValue as Float:
-        hasher.combine(3)
-        hasher.combine(floatValue)
-    case let doubleValue as Double:
-        hasher.combine(4)
-        hasher.combine(doubleValue)
     case let dateValue as Date:
         hasher.combine(5)
         hasher.combine(dateValue)
     case let charValue as Character:
         hasher.combine(6)
         hasher.combine(charValue)
-    case let byteValue as Int8:
-        hasher.combine(7)
-        hasher.combine(byteValue)
-    case let shortValue as Int16:
-        hasher.combine(8)
-        hasher.combine(shortValue)
-    case let longValue as Int64:
-        hasher.combine(9)
-        hasher.combine(longValue)
-    case let decimalValue as Decimal:
-        hasher.combine(10)
-        hasher.combine(decimalValue)
-    case let bigIntValue as BigInt:
-        hasher.combine(11)
-        hasher.combine(bigIntValue)
     case let uuidValue as UUID:
         hasher.combine(12)
         hasher.combine(uuidValue)
@@ -357,7 +346,8 @@ public enum EcoreTypeConverter: Sendable {
     /// Converts a string representation to a typed value.
     ///
     /// This method parses the string according to the target type's format requirements.
-    /// If the string cannot be parsed into the requested type, `nil` is returned.
+    /// If the string cannot be parsed into the requested type, `nil` is returned. An
+    /// ``EBigInteger`` or ``EBigDecimal`` is read only from text that denotes it exactly.
     ///
     /// - Parameters:
     ///   - value: The string representation to convert.
@@ -376,7 +366,9 @@ public enum EcoreTypeConverter: Sendable {
         case is EDouble.Type:
             return Double(value) as? T
         case is EBigInteger.Type:
-            return BigInt(value, radix: 10) as? T
+            return exactBigInteger(from: value) as? T
+        case is EBigDecimal.Type:
+            return exactBigDecimal(from: value) as? T
         default:
             return nil
         }

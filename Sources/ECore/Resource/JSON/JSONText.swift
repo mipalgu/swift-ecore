@@ -102,6 +102,9 @@ enum JSONText {
         case let integer as any BinaryInteger: output += String(describing: integer)
         case let number as Double: output += try text(of: number)
         case let number as Float: output += try text(of: number)
+        case let number as Decimal:
+            guard number.isFinite else { throw JSONError.invalidNumber(number.description) }
+            output += number.description
         case let object as [String: Any]: try writeObject(object, to: &output, depth: depth)
         case let elements as [Any]: try writeArray(elements, to: &output, depth: depth)
         case is NSNull: output += nullLiteral

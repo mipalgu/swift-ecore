@@ -4,6 +4,7 @@
 //
 //  Copyright © 2026 Rene Hexel. All rights reserved.
 //
+import BigInt
 import EMFBase
 import Foundation
 
@@ -303,7 +304,12 @@ struct JSONModelBuilder {
     ///
     /// A many-valued attribute takes a JSON array, or a single JSON value as a list of one,
     /// and becomes an array whose element type follows the converted values (strings,
-    /// integers, doubles, Booleans or dates), or a mixed array otherwise.
+    /// integers, doubles, Booleans, dates, or arbitrary precision integers or decimal
+    /// numbers), or a mixed array otherwise. Arbitrary precision integers are normalised as
+    /// ``EcoreNumber`` describes: a single integer, or a list whose integers are all within
+    /// the range of `Int`, holds `Int` values. Arbitrary precision decimal numbers are read
+    /// as the XMI reader reads them: `Int` or `Double` values where those represent every
+    /// value faithfully, decimal numbers otherwise, and texts if no number type does.
     ///
     /// - Parameters:
     ///   - json: The JSON value.
@@ -311,21 +317,32 @@ struct JSONModelBuilder {
     /// - Returns: The value to store.
     /// - Throws: ``JSONError/parseError(_:)`` if a value does not convert to the attribute's type.
     private func convert(_ json: Any, for attribute: EAttribute) throws -> (any EcoreValue)? {
-        guard attribute.isMany else { return try single(json, for: attribute) }
-        let values = try ((json as? [Any]) ?? [json]).compactMap { try single($0, for: attribute) }
+        guard attribute.isMany else { return try single(json, for: attribute).map(EcoreNumber.normalised) }
+        let items = (json as? [Any]) ?? [json]
+        if let dataType = attribute.eType as? EDataType, dataType.name == EcoreDataType.eBigDecimal.rawValue {
+            let texts = try items.map { try literal(of: $0, as: dataType, for: attribute) }
+            guard !texts.isEmpty else { return texts }
+            return EcoreTypeConverter.decimalAttributeValues(from: texts) ?? texts
+        }
+        let values = try items.compactMap { try single($0, for: attribute) }
         if let strings = values as? [String] { return strings }
         if let integers = values as? [Int] { return integers }
         if let doubles = values as? [Double] { return doubles }
         if let flags = values as? [Bool] { return flags }
         if let dates = values as? [Date] { return dates }
+        if let integers = values as? [EBigInteger] { return EcoreNumber.normalised(integers) }
+        if let decimals = values as? [EBigDecimal] { return decimals }
         return EcoreValueArray(values)
     }
 
     /// Converts one JSON value into a value of an attribute's type.
     ///
     /// Enumeration values are literal names or values. Dates are read in any form that EMF
-    /// reads (see ``EcoreDateCoding/emfDate(from:)``); other data types are converted by the
-    /// Ecore factory, from text that holds the exact value of a number (see ``JSONNumbers``).
+    /// reads (see ``EcoreDateCoding/emfDate(from:)``). An arbitrary precision decimal number
+    /// is an `Int` or a `Double` if that represents it faithfully, otherwise a decimal number
+    /// that holds it exactly, or its text if no number type does. Other data types are
+    /// converted by the Ecore factory, from text that holds the exact value of a number (see
+    /// ``JSONNumbers``).
     ///
     /// - Parameters:
     ///   - json: The JSON value.
@@ -341,23 +358,36 @@ struct JSONModelBuilder {
             throw mismatch(json, attribute)
         }
         guard let dataType = attribute.eType as? EDataType else { throw mismatch(json, attribute) }
-        let literal: String
-        if let text = json as? String {
-            literal = text
-        } else if let number = JSONNumbers.number(json) {
-            let isBoolean = [EcoreDataType.eBoolean.rawValue, EcoreDataType.eBooleanObject.rawValue]
-                .contains(dataType.name) || JSONScalarKind.of(number) == .boolean
-            let exact = JSONNumbers.literal(json) ?? number.stringValue
-            literal = isBoolean ? (number.boolValue ? "true" : "false") : exact
-        } else {
-            throw mismatch(json, attribute)
-        }
+        let literal = try literal(of: json, as: dataType, for: attribute)
         if dataType.name == EcoreDataType.eDate.rawValue {
             guard let date = EcoreDateCoding.emfDate(from: literal) else { throw mismatch(json, attribute) }
             return date
         }
+        if dataType.name == EcoreDataType.eBigDecimal.rawValue {
+            return EcoreTypeConverter.decimalAttributeValue(from: literal) ?? literal
+        }
         guard let value = factory.createFromString(dataType, literal) else { throw mismatch(json, attribute) }
         return value
+    }
+
+    /// The text of a JSON scalar, as a literal of a data type.
+    ///
+    /// A JSON string is its text, a JSON number the text that holds its exact value (see
+    /// ``JSONNumbers``), and a JSON Boolean `true` or `false`, as is a number for a Boolean
+    /// data type.
+    ///
+    /// - Parameters:
+    ///   - json: The JSON value.
+    ///   - dataType: The data type of the attribute.
+    ///   - attribute: The attribute, which errors name.
+    /// - Returns: The literal.
+    /// - Throws: ``JSONError/parseError(_:)`` if the value is neither a string nor a number.
+    private func literal(of json: Any, as dataType: EDataType, for attribute: EAttribute) throws -> String {
+        if let text = json as? String { return text }
+        guard let number = JSONNumbers.number(json) else { throw mismatch(json, attribute) }
+        let isBoolean = [EcoreDataType.eBoolean.rawValue, EcoreDataType.eBooleanObject.rawValue]
+            .contains(dataType.name) || JSONScalarKind.of(number) == .boolean
+        return isBoolean ? (number.boolValue ? "true" : "false") : JSONNumbers.literal(json) ?? number.stringValue
     }
 
     private func mismatch(_ json: Any, _ attribute: EAttribute) -> JSONError {
