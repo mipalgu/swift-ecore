@@ -332,7 +332,7 @@ final class UMLToEcoreConverter {
             if let id = value as? EUUID {
                 targets.append(.element(id))
             } else if let proxy = value as? ResourceProxy {
-                targets.append(await resolve(proxy))
+                targets.append(await resolve(proxy, from: resource.uri))
             } else if let text = value as? String {
                 for word in text.split(whereSeparator: \.isWhitespace) {
                     if let id = await resource.object(identifiedBy: String(word)) { targets.append(.element(id)) }
@@ -377,16 +377,22 @@ final class UMLToEcoreConverter {
     ///
     /// References into the primitive type libraries and metamodels of Eclipse UML2 stand for
     /// Ecore types (see ``libraryType(document:fragment:metaclass:)``). Other documents are
-    /// read through the resource set.
+    /// read through the resource set, except where a document that was read remotely refers
+    /// to a local one (see ``ResourceSet/refusesLocalDocument(_:referencedFrom:)``).
     ///
-    /// - Parameter proxy: The reference.
+    /// - Parameters:
+    ///   - proxy: The reference.
+    ///   - referrer: The URI of the document that holds the reference.
     /// - Returns: What the reference resolves to.
-    func resolve(_ proxy: ResourceProxy) async -> Target {
-        if let known = proxyTargets[proxy] { return known }
+    func resolve(_ proxy: ResourceProxy, from referrer: String) async -> Target {
         let metaclass = proxy.qualifier.map { String($0.split(separator: ":").last ?? "") }
-        let document = UMLNamespaces.eclipseDocument(for: proxy.uri) ?? proxy.uri
         let fragment = proxy.fragment.hasPrefix(String(CrossReferenceSyntax.fragmentSeparator))
             ? String(proxy.fragment.dropFirst()) : proxy.fragment
+        if let resourceSet, await resourceSet.refusesLocalDocument(proxy.uri, referencedFrom: referrer) {
+            return .unresolved(metaclass: metaclass, description: proxy.uri + "#" + fragment)
+        }
+        if let known = proxyTargets[proxy] { return known }
+        let document = UMLNamespaces.eclipseDocument(for: proxy.uri) ?? proxy.uri
         var target: Target
         if let type = libraryType(document: document, fragment: fragment, metaclass: metaclass) {
             target = .library(type)
@@ -1417,7 +1423,7 @@ final class UMLToEcoreConverter {
             if let id = value as? EUUID {
                 targets.append(.element(id))
             } else if let proxy = value as? ResourceProxy {
-                targets.append(await resolve(proxy))
+                targets.append(await resolve(proxy, from: resource.uri))
             } else {
                 for word in Self.text(of: value).split(whereSeparator: \.isWhitespace) {
                     if let id = await resource.object(identifiedBy: String(word)) { targets.append(.element(id)) }

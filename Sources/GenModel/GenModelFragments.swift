@@ -74,7 +74,7 @@ public enum GenModelFragments {
                 target = nil
             }
         case let proxy as ResourceProxy:
-            if let resourceSet {
+            if let resourceSet, await !resourceSet.refusesLocalDocument(proxy.uri, referencedFrom: resource.uri) {
                 target = await proxy.resolveObject(in: resourceSet)
             } else {
                 target = nil

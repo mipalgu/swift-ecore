@@ -245,7 +245,8 @@ public enum UMLFormat {
             guard let location = locations[namespace] else { continue }
             let documentURI = URIReference.resolve(
                 String(location.split(separator: CrossReferenceSyntax.fragmentSeparator).first ?? ""), against: uri)
-            guard let profileData = try? await resourceSet.readDocument(uri: documentURI),
+            guard await !resourceSet.refusesLocalDocument(documentURI, referencedFrom: uri),
+                let profileData = try? await resourceSet.readDocument(uri: documentURI),
                 let profileRoot = try? XMLTree.root(of: profileData)
             else { continue }
             for (found, element) in profileDefinitions(in: profileRoot) where definitions[found] == nil {

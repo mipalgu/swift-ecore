@@ -29,17 +29,69 @@ extension ResourceSet {
 
     /// The handler that serves a physical URI.
     ///
+    /// A file on another host, such as `file://server/share/base.ecore`, is read by a file
+    /// handler that allows network locations if this set reads remote documents in the current
+    /// task (see ``allowsRemoteLoading``), and refused by the file handler otherwise.
+    ///
     /// - Parameter uri: The physical URI.
-    /// - Returns: The first installed handler that can handle the URI, or a file handler.
+    /// - Returns: The first installed handler that can handle the URI, else the handler of
+    ///   ``RemoteLoading`` if one is in effect for the current task and it can handle the URI,
+    ///   else a file handler, which allows network locations where remote loading is allowed.
     func uriHandler(for uri: String) -> any URIHandler {
-        installedURIHandlers.first { $0.canHandle(uri) } ?? FileURIHandler()
+        if let installed = installedURIHandlers.first(where: { $0.canHandle(uri) }) { return installed }
+        if let remote = RemoteLoading.handler, remote.canHandle(uri) { return remote }
+        if DocumentLocation.isNetworkLocation(uri), allowsRemoteLoading {
+            return FileURIHandler(allowsNetworkLocations: true)
+        }
+        return FileURIHandler()
+    }
+
+    /// Allows this resource set to read remote documents.
+    ///
+    /// The handler takes the place of the first ``RemoteURIHandler`` that is installed
+    /// already, so that allowing remote loading again installs no second handler; otherwise it
+    /// is installed after the handlers installed already, which keep precedence (see
+    /// ``setURIHandlers(_:)``). Documents whose URIs have one of the schemes of the handler,
+    /// such as `http:` and `https:`, are then read through its transport; every other resource
+    /// set refuses them. Files on other hosts, such as `file://server/share/base.ecore`,
+    /// are then read as well (see ``FileURIHandler/allowsNetworkLocations``).
+    ///
+    /// - Parameter handler: The handler that reads remote documents (default: a handler that
+    ///   reads `http:` and `https:` URIs from the network).
+    public func allowRemoteLoading(through handler: RemoteURIHandler = RemoteURIHandler()) {
+        if let index = installedURIHandlers.firstIndex(where: { $0 is RemoteURIHandler }) {
+            installedURIHandlers[index] = handler
+        } else {
+            installedURIHandlers.append(handler)
+        }
+    }
+
+    /// Whether this resource set reads remote documents in the current task.
+    ///
+    /// It does if a ``RemoteURIHandler`` that is installed (see
+    /// ``allowRemoteLoading(through:)``), or that ``RemoteLoading`` puts in effect for the
+    /// current task, serves at least one scheme other than `file`, and no handler installed
+    /// before it serves that scheme instead. Where it does, it also reads files on other hosts
+    /// (see ``FileURIHandler/allowsNetworkLocations``).
+    public var allowsRemoteLoading: Bool {
+        let candidates = installedURIHandlers.compactMap { $0 as? RemoteURIHandler }
+            + [RemoteLoading.handler].compactMap { $0 }
+        return candidates.contains { remote in
+            remote.schemes.contains { scheme in
+                guard scheme != DocumentLocation.fileScheme else { return false }
+                return uriHandler(for: scheme + DocumentLocation.authoritySeparator) is RemoteURIHandler
+            }
+        }
     }
 
     /// Reads a document through the handler chain.
     ///
     /// The URI is mapped to its physical form (see ``convertURI(_:)``) before a handler is
-    /// chosen. Errors of file handlers are passed on unchanged; the errors of other
-    /// handlers are reported as ``URIHandlerError/readFailed(_:_:)`` with the URI.
+    /// chosen. A document read from a location that is not local is remote, and the
+    /// references it holds do not make the set read local documents (see
+    /// ``refusesLocalDocument(_:referencedFrom:)``). Errors of file handlers are passed on unchanged; the errors of other
+    /// handlers are reported as ``URIHandlerError/readFailed(_:_:)`` with the URI, without its
+    /// user information.
     ///
     /// - Parameter uri: The logical URI of the document.
     /// - Returns: The bytes of the document.
@@ -49,12 +101,14 @@ extension ResourceSet {
         let physical = try physicalURI(forReading: uri)
         let handler = uriHandler(for: physical)
         do {
-            return try await handler.read(physical)
+            let data = try await handler.read(physical)
+            noteRead(from: physical)
+            return data
         } catch let error as URIHandlerError {
             throw error
         } catch {
             if handler is FileURIHandler { throw error }
-            throw URIHandlerError.readFailed(physical, String(describing: error))
+            throw URIHandlerError.readFailed(physical, String(describing: error)).redactingUserInformation
         }
     }
 
@@ -74,7 +128,7 @@ extension ResourceSet {
             throw error
         } catch {
             if handler is FileURIHandler { throw error }
-            throw URIHandlerError.writeFailed(physical, String(describing: error))
+            throw URIHandlerError.writeFailed(physical, String(describing: error)).redactingUserInformation
         }
     }
 

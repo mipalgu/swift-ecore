@@ -187,11 +187,13 @@ struct ProxyRetargeting: Sendable {
     /// A proxy that names the new URI instead of the old one.
     ///
     /// - Parameter proxy: The proxy.
-    /// - Returns: The proxy with the new URI and its fragment and qualifier, or `nil` if it
-    ///   does not name the old URI.
+    /// - Returns: The proxy with the new URI and its fragment, qualifier and referring
+    ///   document, or `nil` if it does not name the old URI.
     func retargeted(_ proxy: ResourceProxy) -> ResourceProxy? {
         guard proxy.uri == oldURI else { return nil }
-        return ResourceProxy(uri: newURI, fragment: proxy.fragment, qualifier: proxy.qualifier)
+        return ResourceProxy(
+            uri: newURI, fragment: proxy.fragment, qualifier: proxy.qualifier,
+            referringDocument: proxy.referringDocument)
     }
 
     /// A feature value whose proxies name the new URI instead of the old one.

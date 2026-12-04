@@ -387,7 +387,8 @@ struct JSONModelBuilder {
                     targets.append(.object(identifier))
                 } else if Self.isIdentifierReference(text) {
                     diagnostics.record(.referenceWithoutFragment(feature: link.feature.name, className: link.ownerClass))
-                    targets.append(.proxy(ResourceProxy(uri: ownURI, fragment: text)))
+                    targets.append(
+                        .proxy(ResourceProxy(uri: ownURI, fragment: text, qualifier: nil, referringDocument: ownURI)))
                 } else {
                     targets.append(await resolveFragment(text, in: resource))
                 }
@@ -413,7 +414,7 @@ struct JSONModelBuilder {
             case .proxy(let proxy): proxies.append(proxy)
             case .object(let identifier):
                 let fragment = await JSONFragments.fragment(for: identifier, in: resource) ?? ""
-                proxies.append(ResourceProxy(uri: ownURI, fragment: fragment))
+                proxies.append(ResourceProxy(uri: ownURI, fragment: fragment, qualifier: nil, referringDocument: ownURI))
             }
         }
         let value: any EcoreValue = link.feature.isMany || proxies.count > 1 ? proxies : proxies[0]

@@ -1704,20 +1704,32 @@ public actor XMIParser {
             let href = Self.documentHref(of: reference)
             guard let resolved = await resolveReference(href, using: xpathResolver, in: resource) else {
                 if debug { print("[XMI DEBUG] Declared reference '\(href)' could not be resolved") }
-                proxies.append(ResourceProxy(uri: resource.uri, fragment: reference.fragment, qualifier: reference.qualifier))
+                proxies.append(
+                    ResourceProxy(
+                        uri: resource.uri, fragment: reference.fragment, qualifier: reference.qualifier,
+                        referringDocument: resource.uri))
                 kinds.append(false)
                 continue
             }
             if let identifier = resolved as? EUUID {
                 identifiers.append(identifier)
-                proxies.append(ResourceProxy(uri: resource.uri, fragment: reference.fragment, qualifier: reference.qualifier))
+                proxies.append(
+                    ResourceProxy(
+                        uri: resource.uri, fragment: reference.fragment, qualifier: reference.qualifier,
+                        referringDocument: resource.uri))
                 kinds.append(true)
             } else if let proxy = resolved as? ResourceProxy {
-                proxies.append(ResourceProxy(uri: proxy.uri, fragment: proxy.fragment, qualifier: reference.qualifier))
+                proxies.append(
+                    ResourceProxy(
+                        uri: proxy.uri, fragment: proxy.fragment, qualifier: reference.qualifier,
+                        referringDocument: proxy.referringDocument))
                 kinds.append(false)
             } else if let target = resolved as? any EObject {
                 identifiers.append(target.id)
-                proxies.append(ResourceProxy(uri: resource.uri, fragment: reference.fragment, qualifier: reference.qualifier))
+                proxies.append(
+                    ResourceProxy(
+                        uri: resource.uri, fragment: reference.fragment, qualifier: reference.qualifier,
+                        referringDocument: resource.uri))
                 kinds.append(true)
             }
         }
@@ -1820,11 +1832,11 @@ public actor XMIParser {
             // Resolve relative URI
             let resolvedURI = resolveRelativeURI(uri, relativeTo: resource.uri)
 
-            return ResourceProxy(uri: resolvedURI, fragment: fragment)
+            return ResourceProxy(uri: resolvedURI, fragment: fragment, qualifier: nil, referringDocument: resource.uri)
         } else {
             // No fragment - reference to entire resource
             let resolvedURI = resolveRelativeURI(reference, relativeTo: resource.uri)
-            return ResourceProxy(uri: resolvedURI, fragment: "/")
+            return ResourceProxy(uri: resolvedURI, fragment: "/", qualifier: nil, referringDocument: resource.uri)
         }
     }
 

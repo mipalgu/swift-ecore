@@ -177,9 +177,10 @@ extension Resource {
 
     /// Resolves the classifiers of other documents that a package refers to.
     ///
-    /// Each reference is resolved as ``ResourceSet/nativeElement(for:)`` resolves
+    /// Each reference is resolved as ``ResourceSet/nativeElement(for:from:)`` resolves
     /// it: in a document of the resource set, in a package registered under the URI of the
-    /// reference, or in the document loaded on demand.
+    /// reference, or in the document loaded on demand; a reference from a document that was
+    /// read remotely to a local document is not followed.
     ///
     /// - Parameter proxies: The cross-document references to resolve.
     /// - Returns: The native classifier for each reference that could be resolved.
@@ -189,7 +190,7 @@ extension Resource {
         guard let resourceSet else { return [:] }
         var resolved: [ResourceProxy: any EClassifier] = [:]
         for proxy in proxies {
-            if let classifier = await resourceSet.nativeElement(for: proxy) as? any EClassifier {
+            if let classifier = await resourceSet.nativeElement(for: proxy, from: uri) as? any EClassifier {
                 resolved[proxy] = classifier
             }
         }
@@ -208,7 +209,7 @@ extension Resource {
     private func resolveExternalOpposites(_ opposites: [EUUID: ResourceProxy]) async -> Set<ResourceProxy> {
         guard let resourceSet, !opposites.isEmpty else { return [] }
         var resolved = Set<ResourceProxy>()
-        for proxy in Set(opposites.values) where await resourceSet.nativeElement(for: proxy) is EReference {
+        for proxy in Set(opposites.values) where await resourceSet.nativeElement(for: proxy, from: uri) is EReference {
             resolved.insert(proxy)
         }
         return resolved

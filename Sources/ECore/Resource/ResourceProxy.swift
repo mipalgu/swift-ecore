@@ -39,6 +39,15 @@ public struct ResourceProxy: EcoreValue, Sendable, Equatable, Hashable {
     /// survive a round trip unchanged.
     public let qualifier: String?
 
+    /// The URI of the document that holds the reference, if it is known.
+    ///
+    /// The readers of the library record the document that a proxy was read from. A proxy
+    /// of a document that was read from a remote location does not resolve to a local
+    /// document or a file on another host, so that a remote document can never make a
+    /// resource set read local files. Like the qualifier, the referring document does not
+    /// take part in equality.
+    public let referringDocument: String?
+
     /// Creates a new resource proxy
     ///
     /// - Parameters:
@@ -46,9 +55,22 @@ public struct ResourceProxy: EcoreValue, Sendable, Equatable, Hashable {
     ///   - fragment: The fragment identifier within the resource
     ///   - qualifier: The optional type qualifier of the reference
     public init(uri: String, fragment: String, qualifier: String? = nil) {
+        self.init(uri: uri, fragment: fragment, qualifier: qualifier, referringDocument: nil)
+    }
+
+    /// Creates a new resource proxy for a reference that a document holds.
+    ///
+    /// - Parameters:
+    ///   - uri: The URI of the external resource.
+    ///   - fragment: The fragment identifier within the resource.
+    ///   - qualifier: The optional type qualifier of the reference.
+    ///   - referringDocument: The URI of the document that holds the reference, or `nil`
+    ///     if it is not known.
+    public init(uri: String, fragment: String, qualifier: String?, referringDocument: String?) {
         self.uri = uri
         self.fragment = fragment
         self.qualifier = qualifier
+        self.referringDocument = referringDocument
     }
 
     /// Resolve the proxy to an actual object
@@ -56,7 +78,9 @@ public struct ResourceProxy: EcoreValue, Sendable, Equatable, Hashable {
     /// This method attempts to load the target resource and resolve the fragment
     /// to an actual object ID. If the resource is not loaded, it will attempt to
     /// load it using ``ResourceSet/loadReferencedResource(uri:)``. Fragments may be
-    /// name based (`//Book/title`) or positional (`//@features.0`).
+    /// name based (`//Book/title`) or positional (`//@features.0`). A proxy whose
+    /// ``referringDocument`` was read from a remote location does not resolve to a
+    /// local document (see ``targetResource(in:)``).
     ///
     /// - Parameter resourceSet: The ResourceSet to use for resolution
     /// - Returns: The resolved object ID, or nil if resolution fails
@@ -80,11 +104,17 @@ public struct ResourceProxy: EcoreValue, Sendable, Equatable, Hashable {
     /// Finds the resource that the proxy refers to, loading it on demand.
     ///
     /// The resource is taken from the resource set if it is already loaded; otherwise it
-    /// is loaded through ``ResourceSet/loadReferencedResource(uri:)``.
+    /// is loaded through ``ResourceSet/loadReferencedResource(uri:)``. A proxy of a document
+    /// that was read from a remote location has no target resource that is a local document
+    /// or a file on another host, whether or not that document is loaded.
     ///
     /// - Parameter resourceSet: The resource set that owns or loads the target resource.
-    /// - Returns: The target resource, or `nil` if it cannot be loaded.
+    /// - Returns: The target resource, or `nil` if it cannot be loaded or the reference is
+    ///   not followed.
     public func targetResource(in resourceSet: ResourceSet) async -> Resource? {
+        if let referringDocument, await resourceSet.refusesLocalDocument(uri, referencedFrom: referringDocument) {
+            return nil
+        }
         if let loaded = await resourceSet.getResource(uri: uri) {
             return loaded
         }
@@ -112,5 +142,15 @@ public struct ResourceProxy: EcoreValue, Sendable, Equatable, Hashable {
     public func hash(into hasher: inout Hasher) {
         hasher.combine(uri)
         hasher.combine(fragment)
+    }
+}
+
+extension ResourceProxy: CustomReflectable {
+    /// The mirror of the proxy, which shows the reference it stands for.
+    ///
+    /// The mirror shows the URI, the fragment and the qualifier, so that a proxy reads the
+    /// same wherever it was read from.
+    public var customMirror: Mirror {
+        Mirror(self, children: ["uri": uri, "fragment": fragment, "qualifier": qualifier as Any], displayStyle: .struct)
     }
 }

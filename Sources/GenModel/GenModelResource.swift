@@ -87,6 +87,10 @@ public enum GenModelResource {
 
     /// Loads a generator model together with its source models.
     ///
+    /// The `foreignModel` elements of a generator model that is not a file are not read. A
+    /// generator model that was read from a remote location does not load the local source
+    /// models that it names (see `ResourceSet.allowRemoteLoading(through:)`).
+    ///
     /// - Parameters:
     ///   - url: The location of the `.genmodel` file.
     ///   - resourceSet: The resource set to load into; a new one by default.
@@ -118,7 +122,7 @@ public enum GenModelResource {
             throw GenModelError.notAGenModel(documentURL.absoluteString)
         }
 
-        var locations = try foreignModelLocations(in: documentURL)
+        var locations = documentURL.isFileURL ? try foreignModelLocations(in: documentURL) : []
         let explicit = Set(locations)
         for location in await referencedLocations(in: resource) where !explicit.contains(location) {
             locations.append(location)
@@ -131,7 +135,8 @@ public enum GenModelResource {
             else { continue }
             let isExplicit = explicit.contains(location)
             guard foreignURL.isFileURL,
-                foreignURL.pathExtension == GenModelConstants.metamodelResourceExtension
+                foreignURL.pathExtension == GenModelConstants.metamodelResourceExtension,
+                await !resourceSet.refusesLocalDocument(foreignURL.absoluteString, referencedFrom: resource.uri)
             else { continue }
             guard FileManager.default.fileExists(atPath: foreignURL.path) else {
                 if isExplicit {
@@ -147,7 +152,7 @@ public enum GenModelResource {
         }
 
         if resolvesReferences { await resource.resolveProxies() }
-        let text = (try? String(contentsOf: documentURL, encoding: .utf8)) ?? ""
+        let text = documentURL.isFileURL ? (try? String(contentsOf: documentURL, encoding: .utf8)) ?? "" : ""
         return GenModelDocument(
             resource: resource, url: documentURL, foreignPackages: foreignPackages,
             rootLayout: XMIRootLayout.detect(in: text))

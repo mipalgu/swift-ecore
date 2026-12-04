@@ -130,11 +130,11 @@ public enum JSONFragments {
         if !documentURI.isEmpty {
             let absolute = URIReference.canonicalise(URIReference.resolve(documentURI, against: ownURI))
             if absolute != URIReference.canonicalise(ownURI) {
-                return .proxy(ResourceProxy(uri: absolute, fragment: fragment))
+                return .proxy(ResourceProxy(uri: absolute, fragment: fragment, qualifier: nil, referringDocument: ownURI))
             }
         }
         if let identifier = await resolve(fragment: fragment, in: resource) { return .object(identifier) }
-        return .proxy(ResourceProxy(uri: ownURI, fragment: fragment))
+        return .proxy(ResourceProxy(uri: ownURI, fragment: fragment, qualifier: nil, referringDocument: ownURI))
     }
 
     /// Resolves a fragment to an object of a resource.

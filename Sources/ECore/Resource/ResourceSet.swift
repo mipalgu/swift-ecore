@@ -1262,6 +1262,62 @@ public actor ResourceSet {
     /// of this set stay the same.
     private var locationCache: [String: String] = [:]
 
+    // MARK: - Remote documents
+
+    /// The locations of the documents of this set that were read from locations that are not local.
+    private var remoteDocuments: Set<String> = []
+
+    /// Notes where a document that has just been read was read from.
+    ///
+    /// A document read from a location that `DocumentLocation.isLocal(_:)` does not call
+    /// local, such as an `https:` URI or a file on another host, is remote, whichever handler
+    /// read it.
+    ///
+    /// - Parameter physical: The physical URI from which the document was read.
+    func noteRead(from physical: String) {
+        guard !DocumentLocation.isLocal(physical) else { return }
+        remoteDocuments.insert(URIReference.canonicalise(physical))
+    }
+
+    /// Whether a reference from a document to another is refused because it would make a
+    /// remote document read a local one or a file on another host.
+    ///
+    /// A document that was read from a remote location may refer to other remote documents,
+    /// and its relative references resolve against its remote location; but a reference to a
+    /// `file:` URI or a local path is never followed, so that a remote document cannot make
+    /// the program that loads it read local files (see ``refusal(of:referencedFrom:)``).
+    ///
+    /// - Parameters:
+    ///   - target: The URI of the document that the reference names.
+    ///   - referrer: The URI of the document that holds the reference.
+    /// - Returns: `true` if the referrer was read remotely and the reference is refused.
+    package func refusesLocalDocument(_ target: String, referencedFrom referrer: String) -> Bool {
+        refusal(of: target, referencedFrom: referrer) != nil
+    }
+
+    /// Why a reference from a document that was read remotely is not followed, if it is not.
+    ///
+    /// A reference to a local document is refused. A reference to a file on another host,
+    /// such as `file://server/share/base.ecore` or a UNC path, is refused as well, unless the
+    /// referring document is itself a file on the same host, so that the documents of a
+    /// metamodel split over the files of one share load together.
+    ///
+    /// - Parameters:
+    ///   - target: The URI of the document that the reference names.
+    ///   - referrer: The URI of the document that holds the reference.
+    /// - Returns: A short phrase that says why the reference is refused, or `nil` if the
+    ///   referrer was not read remotely or the reference may be followed.
+    func refusal(of target: String, referencedFrom referrer: String) -> String? {
+        guard !remoteDocuments.isEmpty else { return nil }
+        let origin = location(of: referrer)
+        guard remoteDocuments.contains(origin) else { return nil }
+        let location = location(of: target)
+        if DocumentLocation.isLocal(location) { return EcoreLoadDiagnostic.Reason.localDocumentFromRemote }
+        guard let host = DocumentLocation.networkHost(of: location), host != DocumentLocation.networkHost(of: origin)
+        else { return nil }
+        return EcoreLoadDiagnostic.Reason.networkFileFromRemote
+    }
+
     /// Why the references to a document that could not be resolved stay unresolved.
     ///
     /// - Parameters:
@@ -1272,8 +1328,12 @@ public actor ResourceSet {
     func unresolvedReason(for target: String, referencedFrom referrer: String) async
         -> (reason: String, remoteLoadingRefused: Bool)
     {
+        if let refusal = refusal(of: target, referencedFrom: referrer) { return (refusal, false) }
         let location = location(of: target)
         if let failure = documentFailures[location] {
+            if case URIHandlerError.remoteLoadingDisabled = failure {
+                return (EcoreLoadDiagnostic.Reason.phrase(for: failure), true)
+            }
             return (EcoreLoadDiagnostic.Reason.phrase(for: failure), false)
         }
         if let resource = loadedResource(at: target) {
@@ -1292,12 +1352,17 @@ public actor ResourceSet {
     /// loaded on demand as ``nativeResource(uri:)`` loads it. The fragment of the reference is
     /// resolved in the document, a registered package being the root of its own document, so
     /// that `http://example.org/base#//Named` names the classifier `Named` of the package
-    /// registered under `http://example.org/base`.
+    /// registered under `http://example.org/base`. A reference from a document that was read
+    /// remotely to a local document is not followed (see
+    /// ``refusesLocalDocument(_:referencedFrom:)``).
     ///
-    /// - Parameter proxy: The reference, with the absolute URI of its document.
+    /// - Parameters:
+    ///   - proxy: The reference, with the absolute URI of its document.
+    ///   - referrer: The URI of the document that holds the reference, or `nil` if it is not known.
     /// - Returns: The element, or `nil` if the document cannot be provided as native metamodel
     ///   objects or holds no element that the fragment identifies.
-    func nativeElement(for proxy: ResourceProxy) async -> (any EObject)? {
+    func nativeElement(for proxy: ResourceProxy, from referrer: String? = nil) async -> (any EObject)? {
+        if let referrer, refusesLocalDocument(proxy.uri, referencedFrom: referrer) { return nil }
         let uri = URIReference.canonicalise(proxy.uri)
         let target: Resource?
         if let existing = loadedResource(at: uri) {

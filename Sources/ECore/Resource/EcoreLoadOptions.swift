@@ -176,6 +176,12 @@ public enum EcoreLoadDiagnostic {
 
     /// The short phrases that say why references to a document stay unresolved.
     enum Reason {
+        /// The reason for a reference from a remote document to a local one.
+        static let localDocumentFromRemote = "a remote document may not refer to a local document"
+
+        /// The reason for a reference from a remote document to a file on another host.
+        static let networkFileFromRemote = "a remote document may not refer to a file on another host"
+
         /// The reason for a reference to an element that its document does not hold.
         static let noSuchElement = "the document holds no element that the reference names"
 

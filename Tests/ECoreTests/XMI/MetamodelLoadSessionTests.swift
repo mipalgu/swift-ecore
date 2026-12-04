@@ -10,6 +10,10 @@ import Testing
 
 @testable import ECore
 
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+
 /// Small metamodel documents written into temporary directories for the tests of load sessions.
 private enum SessionFixtures {
     /// The text of an Ecore document with one root package.
@@ -78,6 +82,20 @@ private enum SessionFixtures {
             "leaf", namespace: "http://example.org/session/leaf",
             #"<eClassifiers xsi:type="ecore:EClass" name="Leaf"/>"#),
     ]
+
+    /// A remote location that no test can reach.
+    static let remoteBase = "https://models.invalid/"
+
+    /// A transport that serves documents from memory and reports any other request as missing.
+    ///
+    /// - Parameter documents: The text of each document, by URL.
+    /// - Returns: The transport.
+    static func transport(serving documents: [String: String]) -> RemoteURIHandler.Transport {
+        { request in
+            guard let text = documents[request.url.absoluteString] else { return .init(statusCode: 404) }
+            return .init(statusCode: 200, data: Data(text.utf8))
+        }
+    }
 
     /// The warnings of the load diagnostics of a resource.
     ///
@@ -327,5 +345,113 @@ struct MetamodelLoadSessionTests {
         #expect((await resource.getRootObjects().first as? EPackage)?.name == "leaf")
         let warnings = await SessionFixtures.warnings(of: resource)
         #expect(warnings.map(\.code) == [EcoreLoadDiagnostic.reconversionFailed])
+    }
+
+    // MARK: - Remote documents
+
+    @Test("a remote document does not make a resource set read a local document")
+    func remoteDocumentCannotReadLocalFiles() async throws {
+        let directory = try SessionFixtures.directory(with: SessionFixtures.cycle.filter { $0.key == "leaf.ecore" })
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let local = SessionFixtures.uri("leaf.ecore", in: directory)
+        let remote = SessionFixtures.remoteBase + "remote.ecore"
+        let documents = [
+            remote: SessionFixtures.package(
+                "remote", namespace: "http://example.org/session/remote",
+                """
+                  <eClassifiers xsi:type="ecore:EClass" name="Local" eSuperTypes="\(local)#//Leaf"/>
+                  <eClassifiers xsi:type="ecore:EClass" name="Path" eSuperTypes="\(directory.appendingPathComponent("leaf.ecore").path)#//Leaf"/>
+                  <eClassifiers xsi:type="ecore:EClass" name="Near" eSuperTypes="sibling.ecore#//Sibling"/>
+                """),
+            SessionFixtures.remoteBase + "sibling.ecore": SessionFixtures.package(
+                "sibling", namespace: "http://example.org/session/sibling",
+                #"<eClassifiers xsi:type="ecore:EClass" name="Sibling"/>"#),
+        ]
+        let resourceSet = ResourceSet()
+        await resourceSet.allowRemoteLoading(through: RemoteURIHandler(transport: SessionFixtures.transport(serving: documents)))
+        let resource = try await resourceSet.loadEcoreResource(uri: remote)
+        let package = try #require(await resource.getRootObjects().first as? EPackage)
+        #expect(package.getEClass("Local")?.eSuperTypes.isEmpty == true)
+        #expect(package.getEClass("Path")?.eSuperTypes.isEmpty == true)
+        #expect(package.getEClass("Near")?.eSuperTypes.map(\.name) == ["Sibling"])
+        #expect(await resourceSet.getResources().map(\.uri).allSatisfy { !$0.hasPrefix("file:") })
+        let warnings = await SessionFixtures.warnings(of: resource).map(\.message)
+        #expect(warnings.count == 2)
+        #expect(warnings.first == "1 reference to '\(local)' cannot be resolved, the first in 'eSuperTypes' of "
+            + "'remote::Local': a remote document may not refer to a local document")
+        #expect(warnings.last?.hasPrefix("1 reference to '\(SessionFixtures.remoteBase)") == true, "\(warnings)")
+        #expect(warnings.last?.hasSuffix(": HTTP status 404") == true, "\(warnings)")
+    }
+
+    @Test("a remote model does not make a resource set read a local model")
+    func remoteModelCannotReadLocalFiles() async throws {
+        let namespace = "http://example.org/session/nodes"
+        let model = { (name: String, next: String) in
+            """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <nodes:Node xmi:version="2.0" xmlns:xmi="http://www.omg.org/XMI" xmlns:nodes="\(namespace)" name="\(name)">
+              <next href="\(next)#/"/>
+            </nodes:Node>
+            """
+        }
+        let directory = try SessionFixtures.directory(with: [
+            "nodes.ecore": SessionFixtures.package(
+                "nodes", namespace: namespace,
+                """
+                  <eClassifiers xsi:type="ecore:EClass" name="Node">
+                    <eStructuralFeatures xsi:type="ecore:EAttribute" name="name" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString"/>
+                    <eStructuralFeatures xsi:type="ecore:EReference" name="next" eType="#//Node"/>
+                  </eClassifiers>
+                """),
+            "local.xmi": model("local", "local.xmi"),
+        ])
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let local = SessionFixtures.uri("local.xmi", in: directory)
+        let documents = [
+            SessionFixtures.remoteBase + "far.xmi": model("far", local),
+            SessionFixtures.remoteBase + "near.xmi": model("near", "sibling.xmi"),
+            SessionFixtures.remoteBase + "sibling.xmi": model("sibling", "sibling.xmi"),
+        ]
+        let resourceSet = ResourceSet()
+        try await ModelIO.registerMetamodels(at: [directory.appendingPathComponent("nodes.ecore")], in: resourceSet)
+        await resourceSet.allowRemoteLoading(through: RemoteURIHandler(transport: SessionFixtures.transport(serving: documents)))
+        let far = try await resourceSet.loadXMIResource(uri: SessionFixtures.remoteBase + "far.xmi")
+        let farRoot = try #require(await far.getRootObjects().first)
+        #expect(await far.eGetResolving(objectId: farRoot.id, feature: "next") is ResourceProxy)
+        #expect(await resourceSet.getResources().map(\.uri).allSatisfy { $0 != local })
+        let near = try await resourceSet.loadXMIResource(uri: SessionFixtures.remoteBase + "near.xmi")
+        let nearRoot = try #require(await near.getRootObjects().first)
+        #expect(await near.eGetResolving(objectId: nearRoot.id, feature: "next") is EUUID)
+        #expect(await resourceSet.getResources().map(\.uri).contains(SessionFixtures.remoteBase + "sibling.xmi"))
+    }
+
+    @Test("an unresolved remote document names why it was not read", arguments: [
+        (404, "HTTP status 404"), (0, "timed out"),
+    ])
+    func remoteFailureReasons(status: Int, reason: String) async throws {
+        let target = "https://user:secret@models.invalid/base.ecore"
+        let transport: RemoteURIHandler.Transport = { _ in
+            if status == 0 { throw URLError(.timedOut) }
+            return .init(statusCode: status)
+        }
+        let resourceSet = ResourceSet()
+        await resourceSet.allowRemoteLoading(through: RemoteURIHandler(transport: transport))
+        let resource = try await resourceSet.loadEcoreResource(
+            text: SessionFixtures.package(
+                "user", namespace: "http://example.org/session/user",
+                """
+                  <eClassifiers xsi:type="ecore:EClass" name="A" eSuperTypes="\(target)#//Named"/>
+                  <eClassifiers xsi:type="ecore:EClass" name="B" eSuperTypes="\(target)#//Other"/>
+                """),
+            uri: "file:///models/user.ecore")
+        let warnings = await SessionFixtures.warnings(of: resource)
+        #expect(warnings.count == 1)
+        let warning = try #require(warnings.first)
+        #expect(warning.code == EcoreLoadDiagnostic.unresolvedReference)
+        #expect(warning.message
+            == "2 references to 'https://models.invalid/base.ecore' cannot be resolved, the first in 'eSuperTypes' of "
+            + "'user::A': \(reason)")
+        #expect(warning.related.count == 2)
+        #expect(warning.related.allSatisfy { $0.severity == .information && !$0.message.contains("secret") })
     }
 }

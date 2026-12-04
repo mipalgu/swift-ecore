@@ -19,6 +19,7 @@ macOS, Linux, Windows and WebAssembly.
 - **XMI and JSON**: models and metamodels in either format, with cross-document references,
   proxies and the fragment forms of EMF; a metamodel is recognised by its contents, so one
   saved as `.xmi` loads back as packages; JSON metamodels follow the emfjson conventions
+- **No network by default**: only files are read unless a `RemoteURIHandler` allows remote documents
 - **UML class models as metamodels**: converted into Ecore as Eclipse UML2 converts them
 - **EMF semantics**: dates, identifiers, many-valued attributes and validation of
   multiplicities and data values behave as in EMF, and Ecore's `EObject` is the implicit
