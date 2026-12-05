@@ -379,8 +379,14 @@ struct MetamodelLoadSessionTests {
         #expect(warnings.count == 2)
         #expect(warnings.first == "1 reference to '\(local)' cannot be resolved, the first in 'eSuperTypes' of "
             + "'remote::Local': a remote document may not refer to a local document")
+        #if os(Windows)
+        // A path that starts with a drive letter names a local document wherever it is written.
+        #expect(warnings.last?.hasSuffix("'remote::Path': " + EcoreLoadDiagnostic.Reason.localDocumentFromRemote) == true, "\(warnings)")
+        #else
+        // A path that starts at the root names a document of the remote host.
         #expect(warnings.last?.hasPrefix("1 reference to '\(SessionFixtures.remoteBase)") == true, "\(warnings)")
         #expect(warnings.last?.hasSuffix(": HTTP status 404") == true, "\(warnings)")
+        #endif
     }
 
     @Test("a remote model does not make a resource set read a local model")
