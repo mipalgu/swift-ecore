@@ -352,7 +352,7 @@ public func union(_ left: any EcoreValue, _ right: any EcoreValue) throws -> [an
     let rightElements = try extractElements(from: right)
 
     var result: [any EcoreValue] = []
-    var seen = Set<String>()
+    var seen = Set<OCLElementKey>()
 
     for element in leftElements + rightElements {
         let key = elementKey(element)
@@ -389,7 +389,7 @@ public func intersection(_ left: any EcoreValue, _ right: any EcoreValue) throws
 
     let rightKeys = Set(rightElements.map(elementKey))
     var result: [any EcoreValue] = []
-    var seen = Set<String>()
+    var seen = Set<OCLElementKey>()
 
     for element in leftElements {
         let key = elementKey(element)
@@ -426,7 +426,7 @@ public func difference(_ left: any EcoreValue, _ right: any EcoreValue) throws -
 
     let rightKeys = Set(rightElements.map(elementKey))
     var result: [any EcoreValue] = []
-    var seen = Set<String>()
+    var seen = Set<OCLElementKey>()
 
     for element in leftElements {
         let key = elementKey(element)
@@ -504,7 +504,7 @@ public func excludes(_ collection: any EcoreValue, _ element: any EcoreValue) th
 public func asSet(_ collection: any EcoreValue) throws -> [any EcoreValue] {
     let elements = try extractElements(from: collection)
     var result: [any EcoreValue] = []
-    var seen = Set<String>()
+    var seen = Set<OCLElementKey>()
 
     for element in elements {
         let key = elementKey(element)
@@ -662,27 +662,64 @@ func extractElements(from value: any EcoreValue) throws -> [any EcoreValue] {
     }
 }
 
-/// Creates a unique string key for an element for use in set operations.
+/// The key by which set operations tell elements apart.
 ///
-/// This helper function creates a consistent string representation of any
-/// EcoreValue for use in deduplication and comparison operations.
+/// Numbers are equal keys exactly when ``areEqual(_:_:)`` finds them equal, whatever their
+/// types, so that `5`, `5.0` and an ``EBigInteger`` of `5` are one element of a set. Every
+/// other value, and a number that is not a number value (NaN), is told apart by the text of
+/// its type and value.
+@usableFromInline
+enum OCLElementKey: Hashable {
+    /// The key of a value that is not a number, or of a number that is not a number value.
+    case text(String)
+    /// The key of a number.
+    case number(OCLNumberKey)
+}
+
+/// The key of a number, which equals the key of every number of the same value.
+@usableFromInline
+struct OCLNumberKey: Hashable {
+    /// The number, which is a number value.
+    @usableFromInline
+    let value: any EcoreValue
+
+    /// Creates the key of a number.
+    ///
+    /// - Parameter value: A number that is a number value (not NaN).
+    @usableFromInline
+    init(_ value: any EcoreValue) {
+        self.value = value
+    }
+
+    @usableFromInline
+    static func == (lhs: OCLNumberKey, rhs: OCLNumberKey) -> Bool {
+        EcoreNumber.compare(lhs.value, rhs.value) == .orderedSame
+    }
+
+    @usableFromInline
+    func hash(into hasher: inout Hasher) {
+        EMFBase.hash(value, into: &hasher)
+    }
+}
+
+/// Creates the key of an element for use in set operations.
 ///
 /// - Parameter element: The element to create a key for
-/// - Returns: A string key representing the element
+/// - Returns: The key of the element, which equals the key of every element that set
+///   operations treat as the same
 @inlinable
-func elementKey(_ element: any EcoreValue) -> String {
+func elementKey(_ element: any EcoreValue) -> OCLElementKey {
+    if EcoreNumber.compare(element, element) == .orderedSame { return .number(OCLNumberKey(element)) }
     switch element {
     case let string as String:
-        return "String:\(string)"
-    case let int as Int:
-        return "Int:\(int)"
+        return .text("String:\(string)")
     case let double as Double:
-        return "Double:\(double)"
+        return .text("Double:\(double)")
     case let bool as Bool:
-        return "Bool:\(bool)"
+        return .text("Bool:\(bool)")
     case let float as Float:
-        return "Float:\(float)"
+        return .text("Float:\(float)")
     default:
-        return "Unknown:\(String(describing: element))"
+        return .text("Unknown:\(String(describing: element))")
     }
 }

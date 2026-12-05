@@ -22,11 +22,32 @@ import Foundation
 /// - Int + Double → Double (Int is promoted to Double)
 /// - String + String → String (concatenation)
 ///
+/// ## Numbers of Mixed Types
+///
+/// Numbers of any two numeric types add as follows.
+///
+/// - Fixed-width integers give the wider of their types (``EByte``, ``EShort``, ``EInt``,
+///   ``ELong``, in order of width). A result that overflows that type is exact and
+///   normalised as ``EcoreNumber`` describes: an ``EInt`` within the range of `Int` and an
+///   ``EBigInteger`` beyond it. No integer operation traps.
+/// - An integer and an ``EBigInteger`` give an ``EBigInteger``, even within the range of `Int`.
+/// - An ``EBigDecimal`` and an integer or another ``EBigDecimal`` give the exact
+///   ``EBigDecimal``; if an ``EBigDecimal`` cannot hold it, the operation reports an error.
+/// - A floating point operand promotes the other operand: beside an ``EBigDecimal`` to an
+///   ``EBigDecimal`` (the floating point number converted to the nearest decimal number),
+///   otherwise to an ``EDouble`` beside an ``EDouble`` and to an ``EFloat`` beside an
+///   ``EFloat``. Such a result rounds as floating point or decimal arithmetic does.
+/// - A floating point operand that a decimal number cannot hold beside an ``EBigDecimal``,
+///   such as an infinity, a value that is not a number value (NaN) or a magnitude beyond
+///   the range of decimal numbers, or such a result, gives the ``EDouble`` that IEEE
+///   floating point arithmetic gives for the `Double` values of the operands.
+///
 /// - Parameters:
 ///   - left: The left operand
 ///   - right: The right operand
 /// - Returns: The sum of the operands
-/// - Throws: `OCLError.invalidArguments` if operands cannot be added
+/// - Throws: `OCLError.invalidArguments` if operands cannot be added, or if an
+///   ``EBigDecimal`` cannot hold the exact sum
 @inlinable
 public func add(_ left: any EcoreValue, _ right: any EcoreValue) throws -> any EcoreValue {
     switch (left, right) {
@@ -36,37 +57,37 @@ public func add(_ left: any EcoreValue, _ right: any EcoreValue) throws -> any E
 
     // Integer-Integer combinations - promote to largest type
     case (let l as EByte, let r as EByte):
-        return l + r
+        return OCLExactArithmetic.sum(l, r)
     case (let l as EByte, let r as EShort):
-        return EShort(l) + r
+        return OCLExactArithmetic.sum(EShort(l), r)
     case (let l as EShort, let r as EByte):
-        return l + EShort(r)
+        return OCLExactArithmetic.sum(l, EShort(r))
     case (let l as EShort, let r as EShort):
-        return l + r
+        return OCLExactArithmetic.sum(l, r)
     case (let l as EByte, let r as EInt):
-        return EInt(l) + r
+        return OCLExactArithmetic.sum(EInt(l), r)
     case (let l as EInt, let r as EByte):
-        return l + EInt(r)
+        return OCLExactArithmetic.sum(l, EInt(r))
     case (let l as EShort, let r as EInt):
-        return EInt(l) + r
+        return OCLExactArithmetic.sum(EInt(l), r)
     case (let l as EInt, let r as EShort):
-        return l + EInt(r)
+        return OCLExactArithmetic.sum(l, EInt(r))
     case (let l as EInt, let r as EInt):
-        return l + r
+        return OCLExactArithmetic.sum(l, r)
     case (let l as EByte, let r as ELong):
-        return ELong(l) + r
+        return OCLExactArithmetic.sum(ELong(l), r)
     case (let l as ELong, let r as EByte):
-        return l + ELong(r)
+        return OCLExactArithmetic.sum(l, ELong(r))
     case (let l as EShort, let r as ELong):
-        return ELong(l) + r
+        return OCLExactArithmetic.sum(ELong(l), r)
     case (let l as ELong, let r as EShort):
-        return l + ELong(r)
+        return OCLExactArithmetic.sum(l, ELong(r))
     case (let l as EInt, let r as ELong):
-        return ELong(l) + r
+        return OCLExactArithmetic.sum(ELong(l), r)
     case (let l as ELong, let r as EInt):
-        return l + ELong(r)
+        return OCLExactArithmetic.sum(l, ELong(r))
     case (let l as ELong, let r as ELong):
-        return l + r
+        return OCLExactArithmetic.sum(l, r)
 
     // BigInteger combinations - BigInteger dominates
     case (let l as EBigInteger, let r as EBigInteger):
@@ -96,16 +117,6 @@ public func add(_ left: any EcoreValue, _ right: any EcoreValue) throws -> any E
     case (let l as EDouble, let r as EFloat):
         return l + EDouble(r)
     case (let l as EDouble, let r as EDouble):
-        return l + r
-    case (let l as EFloat, let r as EBigDecimal):
-        return EBigDecimal(Double(l)) + r
-    case (let l as EBigDecimal, let r as EFloat):
-        return l + EBigDecimal(Double(r))
-    case (let l as EDouble, let r as EBigDecimal):
-        return EBigDecimal(l) + r
-    case (let l as EBigDecimal, let r as EDouble):
-        return l + EBigDecimal(r)
-    case (let l as EBigDecimal, let r as EBigDecimal):
         return l + r
 
     // Integer-Real combinations - promote to Real
@@ -141,22 +152,6 @@ public func add(_ left: any EcoreValue, _ right: any EcoreValue) throws -> any E
         return EDouble(l) + r
     case (let l as EDouble, let r as ELong):
         return l + EDouble(r)
-    case (let l as EByte, let r as EBigDecimal):
-        return EBigDecimal(Int(l)) + r
-    case (let l as EBigDecimal, let r as EByte):
-        return l + EBigDecimal(Int(r))
-    case (let l as EShort, let r as EBigDecimal):
-        return EBigDecimal(Int(l)) + r
-    case (let l as EBigDecimal, let r as EShort):
-        return l + EBigDecimal(Int(r))
-    case (let l as EInt, let r as EBigDecimal):
-        return EBigDecimal(l) + r
-    case (let l as EBigDecimal, let r as EInt):
-        return l + EBigDecimal(r)
-    case (let l as ELong, let r as EBigDecimal):
-        return EBigDecimal(Double(l)) + r
-    case (let l as EBigDecimal, let r as ELong):
-        return l + EBigDecimal(Double(r))
 
     // BigInteger-Real combinations - promote to Real
     case (let l as EBigInteger, let r as EFloat):
@@ -171,14 +166,9 @@ public func add(_ left: any EcoreValue, _ right: any EcoreValue) throws -> any E
     case (let l as EDouble, let r as EBigInteger):
         let doubleVal = Double(r.description) ?? 0
         return l + doubleVal
-    case (let l as EBigInteger, let r as EBigDecimal):
-        let decimalVal = EBigDecimal(Double(l.description) ?? 0)
-        return decimalVal + r
-    case (let l as EBigDecimal, let r as EBigInteger):
-        let decimalVal = EBigDecimal(Double(r.description) ?? 0)
-        return l + decimalVal
 
     default:
+        if let result = try OCLExactArithmetic.combine(.sum, left, right) { return result }
         throw OCLError.invalidArguments(
             "Cannot add values of types \(type(of: left)) and \(type(of: right))")
     }
@@ -188,47 +178,68 @@ public func add(_ left: any EcoreValue, _ right: any EcoreValue) throws -> any E
 ///
 /// Supports subtraction of numeric types with automatic type coercion.
 ///
+/// ## Numbers of Mixed Types
+///
+/// Numbers of any two numeric types subtract as follows.
+///
+/// - Fixed-width integers give the wider of their types (``EByte``, ``EShort``, ``EInt``,
+///   ``ELong``, in order of width). A result that overflows that type is exact and
+///   normalised as ``EcoreNumber`` describes: an ``EInt`` within the range of `Int` and an
+///   ``EBigInteger`` beyond it. No integer operation traps.
+/// - An integer and an ``EBigInteger`` give an ``EBigInteger``, even within the range of `Int`.
+/// - An ``EBigDecimal`` and an integer or another ``EBigDecimal`` give the exact
+///   ``EBigDecimal``; if an ``EBigDecimal`` cannot hold it, the operation reports an error.
+/// - A floating point operand promotes the other operand: beside an ``EBigDecimal`` to an
+///   ``EBigDecimal`` (the floating point number converted to the nearest decimal number),
+///   otherwise to an ``EDouble`` beside an ``EDouble`` and to an ``EFloat`` beside an
+///   ``EFloat``. Such a result rounds as floating point or decimal arithmetic does.
+/// - A floating point operand that a decimal number cannot hold beside an ``EBigDecimal``,
+///   such as an infinity, a value that is not a number value (NaN) or a magnitude beyond
+///   the range of decimal numbers, or such a result, gives the ``EDouble`` that IEEE
+///   floating point arithmetic gives for the `Double` values of the operands.
+///
 /// - Parameters:
 ///   - left: The left operand (minuend)
 ///   - right: The right operand (subtrahend)
 /// - Returns: The difference of the operands
-/// - Throws: `OCLError.invalidArguments` if operands cannot be subtracted
+/// - Throws: `OCLError.invalidArguments` if operands cannot be subtracted, or if an
+///   ``EBigDecimal`` cannot hold the exact difference
 @inlinable
 public func subtract(_ left: any EcoreValue, _ right: any EcoreValue) throws -> any EcoreValue {
     switch (left, right) {
     // Integer-Integer combinations - promote to largest type
     case (let l as EByte, let r as EByte):
-        return l - r
+        return OCLExactArithmetic.difference(l, r)
     case (let l as EByte, let r as EShort):
-        return EShort(l) - r
+        return OCLExactArithmetic.difference(EShort(l), r)
     case (let l as EShort, let r as EByte):
-        return l - EShort(r)
+        return OCLExactArithmetic.difference(l, EShort(r))
     case (let l as EShort, let r as EShort):
-        return l - r
+        return OCLExactArithmetic.difference(l, r)
     case (let l as EByte, let r as EInt):
-        return EInt(l) - r
+        return OCLExactArithmetic.difference(EInt(l), r)
     case (let l as EInt, let r as EByte):
-        return l - EInt(r)
+        return OCLExactArithmetic.difference(l, EInt(r))
     case (let l as EShort, let r as EInt):
-        return EInt(l) - r
+        return OCLExactArithmetic.difference(EInt(l), r)
     case (let l as EInt, let r as EShort):
-        return l - EInt(r)
+        return OCLExactArithmetic.difference(l, EInt(r))
     case (let l as EInt, let r as EInt):
-        return l - r
+        return OCLExactArithmetic.difference(l, r)
     case (let l as EByte, let r as ELong):
-        return ELong(l) - r
+        return OCLExactArithmetic.difference(ELong(l), r)
     case (let l as ELong, let r as EByte):
-        return l - ELong(r)
+        return OCLExactArithmetic.difference(l, ELong(r))
     case (let l as EShort, let r as ELong):
-        return ELong(l) - r
+        return OCLExactArithmetic.difference(ELong(l), r)
     case (let l as ELong, let r as EShort):
-        return l - ELong(r)
+        return OCLExactArithmetic.difference(l, ELong(r))
     case (let l as EInt, let r as ELong):
-        return ELong(l) - r
+        return OCLExactArithmetic.difference(ELong(l), r)
     case (let l as ELong, let r as EInt):
-        return l - ELong(r)
+        return OCLExactArithmetic.difference(l, ELong(r))
     case (let l as ELong, let r as ELong):
-        return l - r
+        return OCLExactArithmetic.difference(l, r)
 
     // BigInteger combinations - BigInteger dominates
     case (let l as EBigInteger, let r as EBigInteger):
@@ -258,16 +269,6 @@ public func subtract(_ left: any EcoreValue, _ right: any EcoreValue) throws -> 
     case (let l as EDouble, let r as EFloat):
         return l - EDouble(r)
     case (let l as EDouble, let r as EDouble):
-        return l - r
-    case (let l as EFloat, let r as EBigDecimal):
-        return EBigDecimal(Double(l)) - r
-    case (let l as EBigDecimal, let r as EFloat):
-        return l - EBigDecimal(Double(r))
-    case (let l as EDouble, let r as EBigDecimal):
-        return EBigDecimal(l) - r
-    case (let l as EBigDecimal, let r as EDouble):
-        return l - EBigDecimal(r)
-    case (let l as EBigDecimal, let r as EBigDecimal):
         return l - r
 
     // Integer-Real combinations - promote to Real
@@ -303,22 +304,6 @@ public func subtract(_ left: any EcoreValue, _ right: any EcoreValue) throws -> 
         return EDouble(l) - r
     case (let l as EDouble, let r as ELong):
         return l - EDouble(r)
-    case (let l as EByte, let r as EBigDecimal):
-        return EBigDecimal(Int(l)) - r
-    case (let l as EBigDecimal, let r as EByte):
-        return l - EBigDecimal(Int(r))
-    case (let l as EShort, let r as EBigDecimal):
-        return EBigDecimal(Int(l)) - r
-    case (let l as EBigDecimal, let r as EShort):
-        return l - EBigDecimal(Int(r))
-    case (let l as EInt, let r as EBigDecimal):
-        return EBigDecimal(l) - r
-    case (let l as EBigDecimal, let r as EInt):
-        return l - EBigDecimal(r)
-    case (let l as ELong, let r as EBigDecimal):
-        return EBigDecimal(Double(l)) - r
-    case (let l as EBigDecimal, let r as ELong):
-        return l - EBigDecimal(Double(r))
 
     // BigInteger-Real combinations - promote to Real
     case (let l as EBigInteger, let r as EFloat):
@@ -333,14 +318,9 @@ public func subtract(_ left: any EcoreValue, _ right: any EcoreValue) throws -> 
     case (let l as EDouble, let r as EBigInteger):
         let doubleVal = Double(r.description) ?? 0
         return l - doubleVal
-    case (let l as EBigInteger, let r as EBigDecimal):
-        let decimalVal = EBigDecimal(Double(l.description) ?? 0)
-        return decimalVal - r
-    case (let l as EBigDecimal, let r as EBigInteger):
-        let decimalVal = EBigDecimal(Double(r.description) ?? 0)
-        return l - decimalVal
 
     default:
+        if let result = try OCLExactArithmetic.combine(.difference, left, right) { return result }
         throw OCLError.invalidArguments(
             "Cannot subtract values of types \(type(of: left)) and \(type(of: right))")
     }
@@ -350,16 +330,37 @@ public func subtract(_ left: any EcoreValue, _ right: any EcoreValue) throws -> 
 ///
 /// Supports multiplication of numeric types with automatic type coercion.
 ///
+/// ## Numbers of Mixed Types
+///
+/// Numbers of any two numeric types multiply as follows.
+///
+/// - Fixed-width integers give the wider of their types (``EByte``, ``EShort``, ``EInt``,
+///   ``ELong``, in order of width). A result that overflows that type is exact and
+///   normalised as ``EcoreNumber`` describes: an ``EInt`` within the range of `Int` and an
+///   ``EBigInteger`` beyond it. No integer operation traps.
+/// - An integer and an ``EBigInteger`` give an ``EBigInteger``, even within the range of `Int`.
+/// - An ``EBigDecimal`` and an integer or another ``EBigDecimal`` give the exact
+///   ``EBigDecimal``; if an ``EBigDecimal`` cannot hold it, the operation reports an error.
+/// - A floating point operand promotes the other operand: beside an ``EBigDecimal`` to an
+///   ``EBigDecimal`` (the floating point number converted to the nearest decimal number),
+///   otherwise to an ``EDouble`` beside an ``EDouble`` and to an ``EFloat`` beside an
+///   ``EFloat``. Such a result rounds as floating point or decimal arithmetic does.
+/// - A floating point operand that a decimal number cannot hold beside an ``EBigDecimal``,
+///   such as an infinity, a value that is not a number value (NaN) or a magnitude beyond
+///   the range of decimal numbers, or such a result, gives the ``EDouble`` that IEEE
+///   floating point arithmetic gives for the `Double` values of the operands.
+///
 /// - Parameters:
 ///   - left: The left operand
 ///   - right: The right operand
 /// - Returns: The product of the operands
-/// - Throws: `OCLError.invalidArguments` if operands cannot be multiplied
+/// - Throws: `OCLError.invalidArguments` if operands cannot be multiplied, or if an
+///   ``EBigDecimal`` cannot hold the exact product
 @inlinable
 public func multiply(_ left: any EcoreValue, _ right: any EcoreValue) throws -> any EcoreValue {
     switch (left, right) {
     case (let l as EInt, let r as EInt):
-        return l * r
+        return OCLExactArithmetic.product(l, r)
     case (let l as EDouble, let r as EDouble):
         return l * r
     case (let l as EFloat, let r as EFloat):
@@ -377,6 +378,7 @@ public func multiply(_ left: any EcoreValue, _ right: any EcoreValue) throws -> 
     case (let l as EDouble, let r as EFloat):
         return l * EDouble(r)
     default:
+        if let product = try OCLExactArithmetic.combine(.product, left, right) { return product }
         throw OCLError.invalidArguments(
             "Cannot multiply values of types \(type(of: left)) and \(type(of: right))")
     }
@@ -387,18 +389,40 @@ public func multiply(_ left: any EcoreValue, _ right: any EcoreValue) throws -> 
 /// Supports division of numeric types with automatic type coercion.
 /// Division by zero throws an error.
 ///
+/// ## Numbers of Mixed Types
+///
+/// Numbers of any two numeric types divide as follows. Integers divide as `Int` division does, truncating the quotient towards zero.
+///
+/// - Fixed-width integers give the wider of their types (``EByte``, ``EShort``, ``EInt``,
+///   ``ELong``, in order of width). A result that overflows that type is exact and
+///   normalised as ``EcoreNumber`` describes: an ``EInt`` within the range of `Int` and an
+///   ``EBigInteger`` beyond it. No integer operation traps.
+/// - An integer and an ``EBigInteger`` give an ``EBigInteger``, even within the range of `Int`.
+/// - An ``EBigDecimal`` and an integer or another ``EBigDecimal`` give the exact
+///   ``EBigDecimal`` quotient; if the quotient has no finite decimal expansion, or an
+///   ``EBigDecimal`` cannot hold it, the operation reports an error.
+/// - A floating point operand promotes the other operand: beside an ``EBigDecimal`` to an
+///   ``EBigDecimal`` (the floating point number converted to the nearest decimal number),
+///   otherwise to an ``EDouble`` beside an ``EDouble`` and to an ``EFloat`` beside an
+///   ``EFloat``. Such a result rounds as floating point or decimal arithmetic does.
+/// - A floating point operand that a decimal number cannot hold beside an ``EBigDecimal``,
+///   such as an infinity, a value that is not a number value (NaN) or a magnitude beyond
+///   the range of decimal numbers, or such a result, gives the ``EDouble`` that IEEE
+///   floating point arithmetic gives for the `Double` values of the operands.
+///
 /// - Parameters:
 ///   - left: The left operand (dividend)
 ///   - right: The right operand (divisor)
 /// - Returns: The quotient of the operands
 /// - Throws: `OCLError.divisionByZero` if right operand is zero
-/// - Throws: `OCLError.invalidArguments` if operands cannot be divided
+/// - Throws: `OCLError.invalidArguments` if operands cannot be divided, or if an
+///   ``EBigDecimal`` cannot hold the exact quotient
 @inlinable
 public func divide(_ left: any EcoreValue, _ right: any EcoreValue) throws -> any EcoreValue {
     switch (left, right) {
     case (let l as EInt, let r as EInt):
         guard r != 0 else { throw OCLError.divisionByZero }
-        return l / r
+        return OCLExactArithmetic.quotient(l, r)
     case (let l as EDouble, let r as EDouble):
         guard r != 0.0 else { throw OCLError.divisionByZero }
         return l / r
@@ -424,6 +448,7 @@ public func divide(_ left: any EcoreValue, _ right: any EcoreValue) throws -> an
         guard r != 0.0 else { throw OCLError.divisionByZero }
         return l / EDouble(r)
     default:
+        if let quotient = try OCLExactArithmetic.combine(.quotient, left, right) { return quotient }
         throw OCLError.invalidArguments(
             "Cannot divide values of types \(type(of: left)) and \(type(of: right))")
     }
@@ -432,6 +457,14 @@ public func divide(_ left: any EcoreValue, _ right: any EcoreValue) throws -> an
 /// Computes the remainder of dividing the left value by the right value.
 ///
 /// Supports modulo of integer types only. Division by zero throws an error.
+///
+/// ## Numbers of Mixed Types
+///
+/// Integers of any two integer types give the remainder of the division truncated towards
+/// zero, which has the sign of the dividend. Fixed-width integers give the wider of their
+/// types (``EByte``, ``EShort``, ``EInt``, ``ELong``, in order of width), and an integer and an
+/// ``EBigInteger`` give an ``EBigInteger``, even within the range of `Int`. No integer
+/// operation traps.
 ///
 /// - Parameters:
 ///   - left: The left operand (dividend)
@@ -444,8 +477,9 @@ public func modulo(_ left: any EcoreValue, _ right: any EcoreValue) throws -> an
     switch (left, right) {
     case (let l as EInt, let r as EInt):
         guard r != 0 else { throw OCLError.divisionByZero }
-        return l % r
+        return OCLExactArithmetic.remainder(l, r)
     default:
+        if let remainder = try OCLExactArithmetic.combine(.remainder, left, right) { return remainder }
         throw OCLError.invalidArguments(
             "Modulo operation requires integer operands, got \(type(of: left)) and \(type(of: right))"
         )
@@ -457,6 +491,12 @@ public func modulo(_ left: any EcoreValue, _ right: any EcoreValue) throws -> an
 /// Tests whether the left value is less than the right value.
 ///
 /// Supports comparison of numeric and string types with automatic type coercion for numbers.
+///
+/// Numbers of any two numeric types compare by their exact values, as
+/// ``EcoreNumber/compare(_:_:)`` orders them, except that an ``EInt`` compared with an
+/// ``EFloat`` or an ``EDouble`` is converted to that floating point type first, which
+/// rounds an ``EInt`` that the floating point type cannot hold. As for floating point
+/// numbers, a comparison with a value that is not a number value (NaN) is `false`.
 ///
 /// - Parameters:
 ///   - left: The left operand
@@ -487,6 +527,8 @@ public func lessThan(_ left: any EcoreValue, _ right: any EcoreValue) throws -> 
     case (let l as EDouble, let r as EFloat):
         return l < EDouble(r)
     default:
+        if let order = EcoreNumber.compare(left, right) { return order == .orderedAscending }
+        if OCLExactArithmetic.areNumbers(left, right) { return false }
         throw OCLError.invalidArguments(
             "Cannot compare values of types \(type(of: left)) and \(type(of: right))")
     }
@@ -495,6 +537,12 @@ public func lessThan(_ left: any EcoreValue, _ right: any EcoreValue) throws -> 
 /// Tests whether the left value is less than or equal to the right value.
 ///
 /// Supports comparison of numeric and string types with automatic type coercion for numbers.
+///
+/// Numbers of any two numeric types compare by their exact values, as
+/// ``EcoreNumber/compare(_:_:)`` orders them, except that an ``EInt`` compared with an
+/// ``EFloat`` or an ``EDouble`` is converted to that floating point type first, which
+/// rounds an ``EInt`` that the floating point type cannot hold. As for floating point
+/// numbers, a comparison with a value that is not a number value (NaN) is `false`.
 ///
 /// - Parameters:
 ///   - left: The left operand
@@ -525,6 +573,8 @@ public func lessThanOrEqual(_ left: any EcoreValue, _ right: any EcoreValue) thr
     case (let l as EDouble, let r as EFloat):
         return l <= EDouble(r)
     default:
+        if let order = EcoreNumber.compare(left, right) { return order != .orderedDescending }
+        if OCLExactArithmetic.areNumbers(left, right) { return false }
         throw OCLError.invalidArguments(
             "Cannot compare values of types \(type(of: left)) and \(type(of: right))")
     }
@@ -533,6 +583,12 @@ public func lessThanOrEqual(_ left: any EcoreValue, _ right: any EcoreValue) thr
 /// Tests whether the left value is greater than the right value.
 ///
 /// Supports comparison of numeric and string types with automatic type coercion for numbers.
+///
+/// Numbers of any two numeric types compare by their exact values, as
+/// ``EcoreNumber/compare(_:_:)`` orders them, except that an ``EInt`` compared with an
+/// ``EFloat`` or an ``EDouble`` is converted to that floating point type first, which
+/// rounds an ``EInt`` that the floating point type cannot hold. As for floating point
+/// numbers, a comparison with a value that is not a number value (NaN) is `false`.
 ///
 /// - Parameters:
 ///   - left: The left operand
@@ -563,6 +619,8 @@ public func greaterThan(_ left: any EcoreValue, _ right: any EcoreValue) throws 
     case (let l as EDouble, let r as EFloat):
         return l > EDouble(r)
     default:
+        if let order = EcoreNumber.compare(left, right) { return order == .orderedDescending }
+        if OCLExactArithmetic.areNumbers(left, right) { return false }
         throw OCLError.invalidArguments(
             "Cannot compare values of types \(type(of: left)) and \(type(of: right))")
     }
@@ -571,6 +629,12 @@ public func greaterThan(_ left: any EcoreValue, _ right: any EcoreValue) throws 
 /// Tests whether the left value is greater than or equal to the right value.
 ///
 /// Supports comparison of numeric and string types with automatic type coercion for numbers.
+///
+/// Numbers of any two numeric types compare by their exact values, as
+/// ``EcoreNumber/compare(_:_:)`` orders them, except that an ``EInt`` compared with an
+/// ``EFloat`` or an ``EDouble`` is converted to that floating point type first, which
+/// rounds an ``EInt`` that the floating point type cannot hold. As for floating point
+/// numbers, a comparison with a value that is not a number value (NaN) is `false`.
 ///
 /// - Parameters:
 ///   - left: The left operand
@@ -601,6 +665,8 @@ public func greaterThanOrEqual(_ left: any EcoreValue, _ right: any EcoreValue) 
     case (let l as EDouble, let r as EFloat):
         return l >= EDouble(r)
     default:
+        if let order = EcoreNumber.compare(left, right) { return order != .orderedAscending }
+        if OCLExactArithmetic.areNumbers(left, right) { return false }
         throw OCLError.invalidArguments(
             "Cannot compare values of types \(type(of: left)) and \(type(of: right))")
     }
@@ -609,7 +675,8 @@ public func greaterThanOrEqual(_ left: any EcoreValue, _ right: any EcoreValue) 
 /// Tests whether two values are equal.
 ///
 /// Uses the EMFBase `areEqual` function to perform type-safe equality comparison
-/// across all EcoreValue types.
+/// across all EcoreValue types: numbers of any two numeric types are equal exactly when
+/// their values are, so that `5`, `5.0` and an ``EBigInteger`` of `5` are equal.
 ///
 /// - Parameters:
 ///   - left: The left operand

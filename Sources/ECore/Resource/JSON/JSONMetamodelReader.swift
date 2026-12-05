@@ -468,7 +468,7 @@ struct JSONMetamodelReader {
         }
         return ResourceProxy(
             uri: URIReference.resolve(location, against: uri), fragment: fragment,
-            qualifier: qualifier.map { JSONMetamodelSyntax.qualifier($0) })
+            qualifier: qualifier.map { JSONMetamodelSyntax.qualifier($0) }, referringDocument: uri)
     }
 
     /// Resolves a fragment to an element of the document.

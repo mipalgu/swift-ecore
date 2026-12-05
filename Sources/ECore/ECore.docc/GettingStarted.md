@@ -471,6 +471,69 @@ the writer choose. A proxy in the set that named the previous URI names the new 
 resource the URI of another resource of its set throws ``ResourceSetError/uriInUse(_:)`` and
 changes nothing, and a document that cannot be rendered or written leaves the URI as it was.
 
+### Remote Documents
+
+A resource set reads local files only. A URI such as `http://example.org/base.ecore`, and a
+file on another host, such as `file://server/share/base.ecore` or `\\server\share\base.ecore`,
+is not read: loading it fails with ``URIHandlerError/remoteLoadingDisabled(_:)``, and a
+reference to an element of such a document stays unresolved, with a warning in
+``Resource/loadDiagnostics``. Loading therefore makes no network connection unless remote
+loading is allowed. A URI of a scheme that no handler reads, such as `urn:`, fails with
+``URIHandlerError/unsupportedScheme(_:)`` instead. A reference by the namespace URI of a
+package that the resource set has registered, or that ``ResourceSet/mapURI(from:to:)`` maps to
+a file, resolves without reading anything remote.
+
+A ``RemoteURIHandler`` allows remote loading for one resource set, which then also reads files
+on other hosts. It reads `http:` and `https:` URIs, or the schemes it is given, through its
+transport. It follows redirects itself, but never from `https:` to another scheme, to a scheme
+that it does not serve, or more often than ``RemoteURIHandler/maximumRedirects``, and it
+refuses a response larger than ``RemoteURIHandler/maximumResponseSize``. A request that takes
+longer than the timeout fails with ``URIHandlerError/timedOut(_:)``, and a response other than
+success with ``URIHandlerError/unsuccessfulStatus(_:_:)``. Its errors never name the user
+information of a URI, such as a password. The transport can be replaced, for instance by one
+that serves documents from memory in tests:
+
+```swift
+let resourceSet = ResourceSet()
+await resourceSet.allowRemoteLoading(through: RemoteURIHandler())
+let resource = try await resourceSet.loadEcoreResource(uri: "https://example.org/base.ecore")
+```
+
+``RemoteLoading/withHandler(_:isolation:operation:)`` allows remote loading for every resource
+set that an operation uses, and for no other task:
+
+```swift
+let packages = try await RemoteLoading.withHandler(RemoteURIHandler()) {
+    try await ModelIO.registerMetamodels(at: urls, in: ResourceSet())
+}
+```
+
+### Metamodels Split Over Several Documents
+
+``ModelIO/registerMetamodels(at:in:options:registry:)`` loads the documents of a metamodel into
+one resource set, so that a class keeps its identity in every document that extends or uses it.
+A document that another refers to, such as `base.ecore` in `base.ecore#//Named`, is loaded once.
+A reference by the namespace URI of a package, such as `http://example.org/base#//Named`,
+resolves against the document of that package among those given, whatever their order (see
+``ResourceSet/mapNamespaceURIs(ofMetamodelsAt:)``), or against the document that the URI map
+names for it (see ``EcoreLoadOptions/uriMap``). Only Ecore documents in XMI and metamodels in
+JSON are scanned for their namespace URIs in this way; a metamodel in another format, such as
+KM3 or Emfatic, is found by its namespace URI once it has been loaded, so it is given before the
+documents that refer to it. Of two documents whose packages have the same namespace URI, the
+first keeps it, and the later one is loaded with a warning. Documents that refer to each other
+in a cycle are loaded once each, and the references that close the cycle resolve to the real
+classifiers once all of them are available. Loads into one resource set from several tasks run
+one after another.
+
+The references of a document to another document that cannot be resolved are reported with
+one warning in ``Resource/loadDiagnostics`` for each document that they name (see
+``EcoreLoadDiagnostic/unresolvedReference``): it gives the number of references, the first
+element that holds one and why the document was not read, such as `HTTP status 404`, and lists
+every reference as a related diagnostic. A document that was read remotely never makes the
+resource set read a local document: a reference from it to a `file:` URI stays unresolved.
+Nor does it make the resource set read a file on another host, such as
+`file://server/share/base.ecore`, unless the document is itself a file on that host.
+
 ## Models and Metamodels as JSON
 
 ``JSONParser`` builds objects from the metamodels registered with a ``ResourceSet``: `eClass`

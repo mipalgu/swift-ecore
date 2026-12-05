@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ecore:EPackage xmi:version="2.0" xmlns:xmi="http://www.omg.org/XMI" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:ecore="http://www.eclipse.org/emf/2002/Ecore" name="picture" nsURI="http://example.org/picture" nsPrefix="picture">
+  <eAnnotations source="http://www.eclipse.org/emf/2002/GenModel">
+    <details key="documentation" value="Shared vocabulary."/>
+  </eAnnotations>
+  <eClassifiers xsi:type="ecore:EClass" name="Named" abstract="true">
+    <eAnnotations source="http://www.eclipse.org/emf/2002/GenModel">
+      <details key="documentation" value="Anything that has a name."/>
+    </eAnnotations>
+    <eAnnotations source="urn:swift-ecore:composition:origin">
+      <details key="nsURI" value="http://example.org/base"/>
+      <details key="name" value="Named"/>
+    </eAnnotations>
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="name" lowerBound="1" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString" iD="true"/>
+  </eClassifiers>
+  <eClassifiers xsi:type="ecore:EDataType" name="Label" instanceClassName="java.lang.String">
+    <eAnnotations source="urn:swift-ecore:composition:origin">
+      <details key="nsURI" value="http://example.org/base"/>
+      <details key="name" value="Label"/>
+    </eAnnotations>
+  </eClassifiers>
+  <eClassifiers xsi:type="ecore:EEnum" name="Colour">
+    <eAnnotations source="urn:swift-ecore:composition:origin">
+      <details key="nsURI" value="http://example.org/shapes"/>
+      <details key="name" value="Colour"/>
+    </eAnnotations>
+    <eLiterals name="RED"/>
+    <eLiterals name="GREEN" value="1"/>
+    <eLiterals name="BLUE" value="2" literal="blue"/>
+  </eClassifiers>
+  <eClassifiers xsi:type="ecore:EClass" name="Shape" abstract="true" eSuperTypes="#//Named">
+    <eAnnotations source="urn:swift-ecore:composition:origin">
+      <details key="nsURI" value="http://example.org/shapes"/>
+      <details key="name" value="Shape"/>
+    </eAnnotations>
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="colour" eType="#//Colour" defaultValueLiteral="GREEN"/>
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="label" eType="#//Label"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="drawing" eType="#//Drawing" eOpposite="#//Drawing/shapes"/>
+  </eClassifiers>
+  <eClassifiers xsi:type="ecore:EClass" name="Circle" eSuperTypes="#//Shape">
+    <eAnnotations source="urn:swift-ecore:composition:origin">
+      <details key="nsURI" value="http://example.org/shapes"/>
+      <details key="name" value="Circle"/>
+    </eAnnotations>
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="radius" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EDouble" defaultValueLiteral="1.0"/>
+  </eClassifiers>
+  <eClassifiers xsi:type="ecore:EClass" name="Square" eSuperTypes="#//Shape">
+    <eAnnotations source="urn:swift-ecore:composition:origin">
+      <details key="nsURI" value="http://example.org/shapes"/>
+      <details key="name" value="Square"/>
+    </eAnnotations>
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="side" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EDouble"/>
+  </eClassifiers>
+  <eClassifiers xsi:type="ecore:EClass" name="Style" eSuperTypes="#//Named">
+    <eAnnotations source="urn:swift-ecore:composition:origin">
+      <details key="nsURI" value="http://example.org/shapes/styles"/>
+      <details key="name" value="Style"/>
+    </eAnnotations>
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="fill" eType="#//Colour" defaultValueLiteral="RED"/>
+  </eClassifiers>
+  <eClassifiers xsi:type="ecore:EClass" name="Drawing" eSuperTypes="#//Named">
+    <eAnnotations source="urn:swift-ecore:composition:origin">
+      <details key="nsURI" value="http://example.org/drawing"/>
+      <details key="name" value="Drawing"/>
+    </eAnnotations>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="shapes" upperBound="-1" eType="#//Shape" containment="true" eOpposite="#//Shape/drawing"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="selected" eType="#//Shape"/>
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="background" eType="#//Colour" defaultValueLiteral="blue"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="styles" upperBound="-1" eType="#//Style" containment="true"/>
+  </eClassifiers>
+</ecore:EPackage>

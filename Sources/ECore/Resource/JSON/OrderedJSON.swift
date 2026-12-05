@@ -4,6 +4,7 @@
 //
 //  Copyright © 2026 Rene Hexel. All rights reserved.
 //
+import EMFBase
 import Foundation
 
 /// A JSON value whose objects keep their members in document order.
@@ -20,6 +21,12 @@ enum OrderedJSON: Equatable, Sendable {
 
     /// Any other number.
     case number(Double)
+
+    /// A number whose text is kept as it was written.
+    ///
+    /// Only a parse that is asked to keep the text of long numbers reads such a value (see
+    /// ``parse(_:keepingNegativeZero:keepingLongNumbers:)``); it is written as its text.
+    case numberText(String)
 
     /// `true` or `false`.
     case boolean(Bool)
@@ -76,16 +83,86 @@ extension OrderedJSON {
     /// after the value is an error.
     ///
     /// The integer `-0` is read as the integer zero, which has no sign, unless
-    /// `keepingNegativeZero` asks for the floating point number `-0.0` instead.
+    /// `keepingNegativeZero` asks for the floating point number `-0.0` instead. A number
+    /// that needs its text (see ``JSONNumbers/needsExactText(_:digits:)``) is read as a
+    /// ``numberText(_:)`` if `keepingLongNumbers` asks for it.
     ///
     /// - Parameters:
     ///   - data: The UTF-8 text of the document.
     ///   - keepingNegativeZero: Whether `-0` is read as `-0.0` (default `false`).
+    ///   - keepingLongNumbers: Whether the text of long numbers is kept (default `false`).
     /// - Returns: The value of the document.
     /// - Throws: ``JSONError/invalidFormat(_:)`` naming the line and column of the first error.
-    static func parse(_ data: Data, keepingNegativeZero: Bool = false) throws -> OrderedJSON {
-        var parser = OrderedJSONParser(bytes: Array(data), keepsNegativeZero: keepingNegativeZero)
+    static func parse(
+        _ data: Data, keepingNegativeZero: Bool = false, keepingLongNumbers: Bool = false
+    ) throws -> OrderedJSON {
+        var parser = OrderedJSONParser(
+            bytes: Array(data), keepsNegativeZero: keepingNegativeZero, keepsLongNumbers: keepingLongNumbers)
         return try parser.document()
+    }
+
+    /// Whether the text of a document may hold a number that needs its text to be read exactly.
+    ///
+    /// Such a number is the integer `-0`, or a number that needs its text (see
+    /// ``JSONNumbers/needsExactText(_:digits:)``). The text is scanned without being parsed,
+    /// as ``mayContainNegativeZero(_:)`` scans it: strings are skipped, and the scan takes
+    /// linear time and allocates only for the rare number with more digits than a `Double`
+    /// always holds faithfully.
+    ///
+    /// - Parameter data: The UTF-8 text of the document.
+    /// - Returns: `true` if the text outside strings holds such a number.
+    static func mayNeedExactNumbers(_ data: Data) -> Bool {
+        typealias Byte = OrderedJSONParser.Byte
+        let digits = Byte.zero...Byte.nine
+        return data.withUnsafeBytes { bytes in
+            var isInString = false
+            var isEscaped = false
+            var index = bytes.startIndex
+            while index < bytes.endIndex {
+                let byte = bytes[index]
+                if isInString {
+                    index += 1
+                    if isEscaped {
+                        isEscaped = false
+                    } else if byte == Byte.backslash {
+                        isEscaped = true
+                    } else if byte == Byte.quote {
+                        isInString = false
+                    }
+                    continue
+                }
+                guard byte == Byte.minus || digits.contains(byte) else {
+                    isInString = byte == Byte.quote
+                    index += 1
+                    continue
+                }
+                let numberStart = index
+                let isNegative = byte == Byte.minus
+                if isNegative { index += 1 }
+                let integerStart = index
+                while index < bytes.endIndex, digits.contains(bytes[index]) { index += 1 }
+                var count = index - integerStart
+                let isNegativeZero = isNegative && count == 1 && bytes[integerStart] == Byte.zero
+                    && (index == bytes.endIndex || !Byte.continuesNumber(bytes[index]))
+                if index < bytes.endIndex, bytes[index] == Byte.point {
+                    index += 1
+                    let fractionStart = index
+                    while index < bytes.endIndex, digits.contains(bytes[index]) { index += 1 }
+                    count += index - fractionStart
+                }
+                if index < bytes.endIndex, bytes[index] == Byte.lowerE || bytes[index] == Byte.upperE {
+                    index += 1
+                    if index < bytes.endIndex, bytes[index] == Byte.plus || bytes[index] == Byte.minus { index += 1 }
+                    while index < bytes.endIndex, digits.contains(bytes[index]) { index += 1 }
+                }
+                if isNegativeZero { return true }
+                if count > NumeralShape.faithfulDigits {
+                    let text = String(decoding: UnsafeRawBufferPointer(rebasing: bytes[numberStart..<index]), as: UTF8.self)
+                    if JSONNumbers.needsExactText(text, digits: count) { return true }
+                }
+            }
+            return false
+        }
     }
 
     /// Whether the text of a document may hold the integer `-0`.
@@ -213,15 +290,19 @@ private struct OrderedJSONParser {
     private var depth = 0
     /// Whether the integer `-0` is read as the floating point number `-0.0`.
     private let keepsNegativeZero: Bool
+    /// Whether numbers that need their text (see ``JSONNumbers/needsExactText(_:digits:)``) keep it.
+    private let keepsLongNumbers: Bool
 
     /// Prepares to read a document.
     ///
     /// - Parameters:
     ///   - bytes: The UTF-8 bytes of the document.
     ///   - keepsNegativeZero: Whether `-0` is read as `-0.0` rather than as the integer zero.
-    init(bytes: [UInt8], keepsNegativeZero: Bool = false) {
+    ///   - keepsLongNumbers: Whether long numbers are read as their text.
+    init(bytes: [UInt8], keepsNegativeZero: Bool = false, keepsLongNumbers: Bool = false) {
         self.bytes = bytes
         self.keepsNegativeZero = keepsNegativeZero
+        self.keepsLongNumbers = keepsLongNumbers
     }
 
     /// Reads the whole document.
@@ -400,7 +481,7 @@ private struct OrderedJSONParser {
     ///
     /// - Returns: An integer if the number has no fraction or exponent and fits into an `Int`,
     ///   otherwise a floating point number; `-0` is the floating point number `-0.0` if the
-    ///   parser keeps negative zero.
+    ///   parser keeps negative zero, and a long number is its text if the parser keeps them.
     /// - Throws: ``JSONError/invalidFormat(_:)`` if the number is malformed.
     private mutating func number() throws -> OrderedJSON {
         let start = position
@@ -412,10 +493,12 @@ private struct OrderedJSONParser {
         if integerDigits > 1, bytes[integerStart] == Byte.zero {
             throw failure("a number must not start with a zero")
         }
+        var fractionDigits = 0
         if current == Byte.point {
             isInteger = false
             position += 1
-            guard digits() > 0 else { throw failure("expected a digit after the decimal point") }
+            fractionDigits = digits()
+            guard fractionDigits > 0 else { throw failure("expected a digit after the decimal point") }
         }
         if current == Byte.lowerE || current == Byte.upperE {
             isInteger = false
@@ -424,6 +507,9 @@ private struct OrderedJSONParser {
             guard digits() > 0 else { throw failure("expected a digit in the exponent") }
         }
         let text = String(decoding: bytes[start..<position], as: UTF8.self)
+        if keepsLongNumbers, JSONNumbers.needsExactText(text, digits: integerDigits + fractionDigits) {
+            return .numberText(text)
+        }
         if isInteger, let value = Int(text) {
             let isNegativeZero = value == 0 && bytes[start] == Byte.minus
             return keepsNegativeZero && isNegativeZero ? .number(-0.0) : .integer(value)
@@ -507,6 +593,7 @@ extension OrderedJSON {
         case .string(let text): JSONText.writeString(text, to: &output)
         case .integer(let value): output += String(value)
         case .number(let value): output += JSONText.number(value) ?? String(value)
+        case .numberText(let text): output += text
         case .boolean(let value): output += value ? "true" : "false"
         case .null: output += "null"
         case .array(let elements):

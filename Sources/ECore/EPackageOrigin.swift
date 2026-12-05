@@ -50,6 +50,16 @@ public struct EPackageOrigin: Sendable, Hashable {
     /// The XML comments, declaration and explicit identifiers of the source document.
     public var documentMetadata: EcoreDocumentMetadata
 
+    /// Where the unresolved supertypes of each class were written among its supertypes.
+    ///
+    /// A class lists only the supertypes that could be resolved, while
+    /// ``unresolvedReferences`` keeps the others under ``EcoreFeatureName/eSuperTypes``. For a
+    /// class with such supertypes, this record gives, in the order of those proxies, the
+    /// position at which each was written among all the supertypes of the class, counted from
+    /// zero, so that a supertype that is resolved later, as composing metamodels does, takes
+    /// its written place. Empty unless the package was loaded from a document.
+    public var unresolvedSuperTypePositions: [EUUID: [Int]] = [:]
+
     /// Creates an origin.
     ///
     /// - Parameters:

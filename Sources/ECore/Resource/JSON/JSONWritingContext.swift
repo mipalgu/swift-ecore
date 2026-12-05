@@ -4,6 +4,7 @@
 //
 //  Copyright © 2026 Rene Hexel. All rights reserved.
 //
+import BigInt
 import EMFBase
 import Foundation
 
@@ -125,8 +126,9 @@ struct JSONWritingContext {
     /// The JSON value of an attribute value.
     ///
     /// Texts, integers, Boolean values and floating-point numbers become the JSON values of
-    /// their kind, dates their textual form, and lists arrays. Any other value with a textual
-    /// form (see ``PrimitiveValues/isPrimitive(_:)``) is written as its text.
+    /// their kind, dates their textual form, and lists arrays. Arbitrary precision integers
+    /// and decimal numbers become JSON numbers with all their digits. Any other value with a
+    /// textual form (see ``PrimitiveValues/isPrimitive(_:)``) is written as its text.
     ///
     /// - Parameters:
     ///   - value: The stored value.
@@ -142,6 +144,8 @@ struct JSONWritingContext {
         case let bool as Bool: return bool
         case let double as Double: return double
         case let float as Float: return Double(String(float)) ?? Double(float)
+        case let integer as EBigInteger: return integer
+        case let decimal as EBigDecimal where decimal.isFinite: return decimal
         case let date as Date: return EcoreDateCoding.fractionalString(from: date)
         case let array as EcoreValueArray: return try array.values.map { try json(for: $0, feature: feature, of: owner) }
         case let array as [any EcoreValue]: return try array.map { try json(for: $0, feature: feature, of: owner) }

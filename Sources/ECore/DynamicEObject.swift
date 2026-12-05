@@ -5,6 +5,7 @@
 //  Created by Rene Hexel on 3/12/2025.
 //  Copyright © 2025 Rene Hexel. All rights reserved.
 //
+import BigInt
 public import EMFBase
 import Foundation
 
@@ -462,6 +463,11 @@ extension DynamicEObject: Codable {
     /// Decodes an attribute value from the JSON container, performing reasonable
     /// type coercion when possible (e.g., converting numbers to strings for EString attributes).
     /// Supports all standard Ecore data types with fallback to string representation.
+    /// Arbitrary precision integers and decimal numbers are read exactly from their text,
+    /// or from a JSON number that the decoder reads exactly; an arbitrary precision integer
+    /// within the range of `Int` is decoded as that `Int`, as ``EcoreNumber`` normalises it,
+    /// and an arbitrary precision decimal number as an `Int` or a `Double` if that represents
+    /// it faithfully.
     ///
     /// - Parameters:
     ///   - attribute: The attribute metadata defining the expected type and constraints.
@@ -579,6 +585,40 @@ extension DynamicEObject: Codable {
                     DecodingError.Context(
                         codingPath: decoder.codingPath + [key],
                         debugDescription: "Cannot convert value to EDate"
+                    ))
+            }
+        case EcoreDataType.eBigInteger.rawValue:
+            if let stringValue = try? container.decode(EString.self, forKey: key),
+                let integer = EcoreTypeConverter.exactBigInteger(from: stringValue)
+            {
+                return EcoreNumber.normalised(integer)
+            } else if let intValue = try? container.decode(EInt.self, forKey: key) {
+                return intValue
+            } else if let unsignedValue = try? container.decode(UInt64.self, forKey: key) {
+                return EcoreNumber.normalised(EBigInteger(unsignedValue))
+            } else {
+                throw DecodingError.typeMismatch(
+                    EBigInteger.self,
+                    DecodingError.Context(
+                        codingPath: decoder.codingPath + [key],
+                        debugDescription: "Cannot convert value to EBigInteger"
+                    ))
+            }
+        case EcoreDataType.eBigDecimal.rawValue:
+            if let stringValue = try? container.decode(EString.self, forKey: key),
+                let value = EcoreTypeConverter.decimalAttributeValue(from: stringValue)
+            {
+                return value
+            } else if let intValue = try? container.decode(EInt.self, forKey: key) {
+                return intValue
+            } else if let decimal = try? container.decode(EBigDecimal.self, forKey: key) {
+                return EcoreTypeConverter.decimalAttributeValue(from: decimal.description) ?? decimal
+            } else {
+                throw DecodingError.typeMismatch(
+                    EBigDecimal.self,
+                    DecodingError.Context(
+                        codingPath: decoder.codingPath + [key],
+                        debugDescription: "Cannot convert value to EBigDecimal"
                     ))
             }
         default:

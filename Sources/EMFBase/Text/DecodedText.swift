@@ -80,12 +80,23 @@ public struct DecodedText: Sendable, Hashable {
     /// The bytes are decoded as ``init(decoding:encoding:document:)`` decodes them, and a
     /// warning names the absolute string of the URL as its document.
     ///
+    /// Only local files are read: a URL that ``DocumentLocation/isLocal(_:)-(URL)`` does not
+    /// accept, such as an `http:` URL or the URL of a file on another host, is refused, so
+    /// that reading a document makes no network connection. The error names the URL without
+    /// its user information, so that credentials in the URL are not echoed.
+    ///
     /// - Parameters:
     ///   - url: The location of the document.
     ///   - encoding: The encoding to use, or `nil` (the default) to detect it.
-    /// - Throws: The error of reading the document, or ``TextDecodingError/malformed(_:)``
-    ///   if the bytes are not valid in an explicit encoding.
+    /// - Throws: `CocoaError.fileReadUnsupportedScheme` for a URL that does not name a local
+    ///   file, the error of reading the document, or ``TextDecodingError/malformed(_:)`` if the
+    ///   bytes are not valid in an explicit encoding.
     public init(contentsOf url: URL, encoding: TextEncoding? = nil) throws {
+        guard DocumentLocation.isLocal(url) else {
+            let redacted = DocumentLocation.redactingUserInformation(in: url.absoluteString)
+            let userInfo: [String: Any] = URL(string: redacted).map { [NSURLErrorKey: $0] } ?? [:]
+            throw CocoaError(.fileReadUnsupportedScheme, userInfo: userInfo)
+        }
         try self.init(decoding: try Data(contentsOf: url), encoding: encoding, document: url.absoluteString)
     }
 

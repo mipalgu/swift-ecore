@@ -1,0 +1,86 @@
+{
+  "entries" : [
+    {
+      "composed" : {
+        "name" : "Label",
+        "packageURI" : "http://example.org/base"
+      },
+      "source" : {
+        "name" : "Label",
+        "packageURI" : "http://example.org/base"
+      }
+    },
+    {
+      "composed" : {
+        "name" : "Named",
+        "packageURI" : "http://example.org/base"
+      },
+      "source" : {
+        "name" : "Named",
+        "packageURI" : "http://example.org/base"
+      }
+    },
+    {
+      "composed" : {
+        "name" : "Drawing",
+        "packageURI" : "http://example.org/drawing"
+      },
+      "source" : {
+        "name" : "Drawing",
+        "packageURI" : "http://example.org/drawing"
+      }
+    },
+    {
+      "composed" : {
+        "name" : "Circle",
+        "packageURI" : "http://example.org/shapes"
+      },
+      "source" : {
+        "name" : "Circle",
+        "packageURI" : "http://example.org/shapes"
+      }
+    },
+    {
+      "composed" : {
+        "name" : "Colour",
+        "packageURI" : "http://example.org/shapes"
+      },
+      "source" : {
+        "name" : "Colour",
+        "packageURI" : "http://example.org/shapes"
+      }
+    },
+    {
+      "composed" : {
+        "name" : "Shape",
+        "packageURI" : "http://example.org/shapes"
+      },
+      "source" : {
+        "name" : "Shape",
+        "packageURI" : "http://example.org/shapes"
+      }
+    },
+    {
+      "composed" : {
+        "name" : "Square",
+        "packageURI" : "http://example.org/shapes"
+      },
+      "source" : {
+        "name" : "Square",
+        "packageURI" : "http://example.org/shapes"
+      }
+    },
+    {
+      "composed" : {
+        "name" : "Style",
+        "packageURI" : "http://example.org/shapes/styles"
+      },
+      "source" : {
+        "name" : "Style",
+        "packageURI" : "http://example.org/shapes/styles"
+      }
+    }
+  ],
+  "mode" : "nest",
+  "version" : 1
+}

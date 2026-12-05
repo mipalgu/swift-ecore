@@ -62,6 +62,7 @@ extension Resource {
             objects: parsed, ignoresFailures: shouldIgnoreUnresolvedClassifiers)
         converter.metadata = ecoreDocumentMetadata
         converter.external = await resolveExternalClassifiers(converter.collectProxies(from: root))
+        converter.resolvedOpposites = await resolveExternalOpposites(converter.externalOpposites(in: parsed.values))
         converter.localProxies = await resolveLocalProxies(converter.documentProxies())
         var package = try converter.convert(root)
         var references: [EUUID: ResourceProxy] = [:]
@@ -74,10 +75,16 @@ extension Resource {
             externalOpposites: converter.externalOpposites(in: parsed.values),
             unresolvedReferences: converter.unresolvedReferences(in: parsed.values),
             documentMetadata: ecoreDocumentMetadata)
+        package.origin?.unresolvedSuperTypePositions = converter.unresolvedSuperTypePositions(in: parsed.values)
         return package
     }
 
     /// Converts all parsed root packages with shared classifier resolution.
+    ///
+    /// A type, supertype or exception that names a classifier of another document which
+    /// cannot be resolved is reported with a warning in ``loadDiagnostics`` (see
+    /// ``EcoreLoadDiagnostic/unresolvedReference``). Converting the roots again, once more
+    /// documents are available, replaces the warnings of the earlier conversion.
     ///
     /// - Parameters:
     ///   - roots: The parsed root objects in document order.
@@ -95,16 +102,24 @@ extension Resource {
         for case let object as DynamicEObject in getAllObjects() { parsed[object.id] = object }
         var converter = NativeMetamodelConverter(objects: parsed, ignoresFailures: false, options: options)
         converter.metadata = ecoreDocumentMetadata
-        converter.external = await resolveExternalClassifiers(dynamic.flatMap { converter.collectProxies(from: $0) })
+        let occurrences = dynamic.flatMap { converter.proxyOccurrences(from: $0) }
+        converter.external = await resolveExternalClassifiers(Array(OrderedSet(occurrences.map(\.proxy))))
+        converter.resolvedOpposites = await resolveExternalOpposites(converter.externalOpposites(in: parsed.values))
         converter.localProxies = await resolveLocalProxies(converter.documentProxies())
         var packages = try converter.convertRoots(dynamic)
         let references = Dictionary(converter.external.map { ($0.value.id, $0.key) }, uniquingKeysWith: { first, _ in first })
-        let origin = EPackageOrigin(documentURI: uri, externalReferences: references,
+        var origin = EPackageOrigin(documentURI: uri, externalReferences: references,
             unresolvedTypes: converter.unresolvedTypes(in: parsed.values),
             externalOpposites: converter.externalOpposites(in: parsed.values),
             unresolvedReferences: converter.unresolvedReferences(in: parsed.values),
             documentMetadata: ecoreDocumentMetadata)
+        origin.unresolvedSuperTypePositions = converter.unresolvedSuperTypePositions(in: parsed.values)
         for index in packages.indices { packages[index].origin = origin }
+        loadDiagnostics.removeAll {
+            $0.code == EcoreLoadDiagnostic.unresolvedReference || $0.code == EcoreLoadDiagnostic.remoteDocumentNotRead
+        }
+        loadDiagnostics += await unresolvedDocumentWarnings(
+            for: occurrences.filter { converter.external[$0.proxy] == nil && URIReference.canonicalise($0.proxy.uri) != uri })
         return packages
     }
 
@@ -125,7 +140,49 @@ extension Resource {
         return resolved
     }
 
+    /// The warnings that the references of this document to other documents cannot be resolved.
+    ///
+    /// The references are grouped by the document that they name, in the order in which the
+    /// document first names each, and each group gives one warning (see
+    /// ``EcoreLoadDiagnostic/unresolvedDocumentWarning(target:details:first:reason:remoteLoadingRefused:document:)``)
+    /// that lists the references as details.
+    ///
+    /// - Parameter occurrences: The references that could not be resolved, in document order.
+    /// - Returns: One warning for each document that the references name.
+    private func unresolvedDocumentWarnings(
+        for occurrences: [NativeMetamodelConverter.ProxyOccurrence]
+    ) async -> [SourceDiagnostic] {
+        guard !occurrences.isEmpty else { return [] }
+        var groups: OrderedDictionary<String, [NativeMetamodelConverter.ProxyOccurrence]> = [:]
+        var seen: Set<NativeMetamodelConverter.ProxyOccurrence> = []
+        for occurrence in occurrences where seen.insert(occurrence).inserted {
+            groups[URIReference.canonicalise(occurrence.proxy.uri), default: []].append(occurrence)
+        }
+        var warnings: [SourceDiagnostic] = []
+        for (target, group) in groups {
+            let details = group.map {
+                EcoreLoadDiagnostic.unresolvedReferenceDetail(
+                    element: $0.element, feature: $0.feature,
+                    target: $0.proxy.uri + String(CrossReferenceSyntax.fragmentSeparator) + $0.proxy.fragment,
+                    document: uri)
+            }
+            let cause: (reason: String, remoteLoadingRefused: Bool) =
+                await resourceSet?.unresolvedReason(for: target, referencedFrom: uri)
+                ?? (EcoreLoadDiagnostic.Reason.unreadable, false)
+            warnings.append(
+                EcoreLoadDiagnostic.unresolvedDocumentWarning(
+                    target: target, details: details, first: (group[0].feature, group[0].element), reason: cause.reason,
+                    remoteLoadingRefused: cause.remoteLoadingRefused, document: uri))
+        }
+        return warnings
+    }
+
     /// Resolves the classifiers of other documents that a package refers to.
+    ///
+    /// Each reference is resolved as ``ResourceSet/nativeElement(for:from:)`` resolves
+    /// it: in a document of the resource set, in a package registered under the URI of the
+    /// reference, or in the document loaded on demand; a reference from a document that was
+    /// read remotely to a local document is not followed.
     ///
     /// - Parameter proxies: The cross-document references to resolve.
     /// - Returns: The native classifier for each reference that could be resolved.
@@ -135,11 +192,27 @@ extension Resource {
         guard let resourceSet else { return [:] }
         var resolved: [ResourceProxy: any EClassifier] = [:]
         for proxy in proxies {
-            guard let target = await resourceSet.nativeResource(uri: proxy.uri) else { continue }
-            let navigator = FragmentNavigator(resource: target)
-            if let classifier = await navigator.resolve(proxy.fragment) as? any EClassifier {
+            if let classifier = await resourceSet.nativeElement(for: proxy, from: uri) as? any EClassifier {
                 resolved[proxy] = classifier
             }
+        }
+        return resolved
+    }
+
+    /// Resolves the opposites of references that lie in other documents.
+    ///
+    /// Each opposite is resolved as ``resolveExternalClassifiers(_:)`` resolves classifiers,
+    /// so that an opposite in a document of the resource set, or in a document that can be
+    /// loaded, counts as resolved, and the reference keeps naming it.
+    ///
+    /// - Parameter opposites: The opposite of each reference whose opposite lies in another
+    ///   document, by reference identifier.
+    /// - Returns: The opposites that name a reference.
+    private func resolveExternalOpposites(_ opposites: [EUUID: ResourceProxy]) async -> Set<ResourceProxy> {
+        guard let resourceSet, !opposites.isEmpty else { return [] }
+        var resolved = Set<ResourceProxy>()
+        for proxy in Set(opposites.values) where await resourceSet.nativeElement(for: proxy, from: uri) is EReference {
+            resolved.insert(proxy)
         }
         return resolved
     }
@@ -166,6 +239,9 @@ struct NativeMetamodelConverter {
 
     /// The identifiers of the elements of this document that proxies of this document name.
     var localProxies: [ResourceProxy: EUUID] = [:]
+
+    /// The opposites in other documents that name a reference.
+    var resolvedOpposites: Set<ResourceProxy> = []
 
     /// XML metadata used to retain otherwise raw generic declarations.
     var metadata = EcoreDocumentMetadata()
@@ -255,6 +331,10 @@ struct NativeMetamodelConverter {
 
     /// Unresolved reference families retained alongside native values.
     ///
+    /// An opposite in another document counts as resolved if it names a reference (see
+    /// ``resolvedOpposites``); every other reference to another document counts as resolved
+    /// if it names a classifier.
+    ///
     /// - Parameter parsed: The parsed objects of the document.
     /// - Returns: Proxies grouped by their containing element and reference feature.
     func unresolvedReferences(in parsed: some Collection<DynamicEObject>) -> [EUUID: [EcoreFeatureName: [ResourceProxy]]] {
@@ -262,12 +342,32 @@ struct NativeMetamodelConverter {
         for object in parsed {
             for feature in Self.retainedReferenceFeatures {
                 let proxies = targets(object.eGet(feature.rawValue)).compactMap { target -> ResourceProxy? in
-                    guard case .external(let proxy) = target, external[proxy] == nil,
-                        localProxies[proxy] == nil else { return nil }
-                    return proxy
+                    guard case .external(let proxy) = target, localProxies[proxy] == nil else { return nil }
+                    let isResolved =
+                        feature == .eOpposite ? resolvedOpposites.contains(proxy) : external[proxy] != nil
+                    return isResolved ? nil : proxy
                 }
                 if !proxies.isEmpty { result[object.id, default: [:]][feature] = proxies }
             }
+        }
+        return result
+    }
+
+    /// Where the unresolved supertypes of each class were written among its supertypes.
+    ///
+    /// - Parameter parsed: The parsed objects of the document.
+    /// - Returns: For each class with supertypes that ``unresolvedReferences(in:)`` keeps, the
+    ///   position of each of them among all the written supertypes, in the same order.
+    func unresolvedSuperTypePositions(in parsed: some Collection<DynamicEObject>) -> [EUUID: [Int]] {
+        var result: [EUUID: [Int]] = [:]
+        for object in parsed {
+            let positions = targets(object.eGet(EcoreFeatureName.eSuperTypes.rawValue)).enumerated().compactMap {
+                entry -> Int? in
+                guard case .external(let proxy) = entry.element, external[proxy] == nil, localProxies[proxy] == nil
+                else { return nil }
+                return entry.offset
+            }
+            if !positions.isEmpty { result[object.id] = positions }
         }
         return result
     }
@@ -302,26 +402,58 @@ struct NativeMetamodelConverter {
         }
     }
 
+    /// A reference to a classifier of another document, where the document holds it.
+    struct ProxyOccurrence: Hashable {
+        /// The qualified name of the nearest named element that holds the reference.
+        let element: String
+
+        /// The name of the feature that holds the reference.
+        let feature: String
+
+        /// The reference.
+        let proxy: ResourceProxy
+    }
+
     /// The cross-document references held by a package and everything it contains.
     ///
     /// - Parameters:
     ///   - root: The parsed package.
     /// - Returns: The distinct references, in document order.
     func collectProxies(from root: DynamicEObject) -> [ResourceProxy] {
-        var result: [ResourceProxy] = []
-        var seen: Set<ResourceProxy> = []
-        func note(_ value: (any EcoreValue)?) {
-            for case .external(let proxy) in targets(value) where seen.insert(proxy).inserted {
-                result.append(proxy)
+        Array(OrderedSet(proxyOccurrences(from: root).map(\.proxy)))
+    }
+
+    /// The references to classifiers held by a package and everything it contains, where they
+    /// are held.
+    ///
+    /// Each reference is listed for the nearest named element that holds it, by the name of
+    /// its feature: `eType`, `eSuperTypes`, `eExceptions`, or, for the classifier of a generic
+    /// type, the feature of the named element that contains the generic type, such as
+    /// `eGenericType`. A reference that an element holds twice is listed once.
+    ///
+    /// - Parameter root: The parsed package.
+    /// - Returns: The references that do not name an element of this document by a proxy of
+    ///   it, in document order.
+    func proxyOccurrences(from root: DynamicEObject) -> [ProxyOccurrence] {
+        var result: [ProxyOccurrence] = []
+        func visit(_ object: DynamicEObject, path: [String], containment: String?) {
+            let name = string(object, XMIAttribute.name.rawValue)
+            let owner = name.map { path + [$0] } ?? path
+            var element: String?
+            for feature in Self.typeReferenceNames {
+                for case .external(let proxy) in targets(object.eGet(feature)) {
+                    let holder = name == nil ? containment ?? feature : feature
+                    if element == nil { element = owner.joined(separator: EcoreLoadDiagnostic.qualifiedNameSeparator) }
+                    result.append(ProxyOccurrence(element: element ?? "", feature: holder, proxy: proxy))
+                }
+            }
+            for child in Self.containmentNames {
+                for contained in contained(object, child) {
+                    visit(contained, path: owner, containment: name == nil ? containment : child)
+                }
             }
         }
-        func visit(_ object: DynamicEObject) {
-            for name in Self.typeReferenceNames { note(object.eGet(name)) }
-            for name in Self.containmentNames {
-                for child in contained(object, name) { visit(child) }
-            }
-        }
-        visit(root)
+        visit(root, path: [], containment: nil)
         return result
     }
 

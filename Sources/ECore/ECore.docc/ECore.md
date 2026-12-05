@@ -172,6 +172,7 @@ The other libraries of the toolkit build on ECore:
 - <doc:UnderstandingEcore>
 - <doc:Compatibility>
 - <doc:IncrementalEvaluation>
+- <doc:ComposingMetamodels>
 
 ### Core Types
 

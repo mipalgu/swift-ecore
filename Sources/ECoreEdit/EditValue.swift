@@ -26,14 +26,19 @@ public enum EditValue: Sendable, Hashable {
     /// Records a reflective value.
     ///
     /// - Parameter value: A string, flag, integer, identifier, metamodel object, or a
-    ///   collection of identifiers and metamodel objects.
-    /// - Returns: The recorded value, or `nil` for `nil` and for any other kind of value.
+    ///   collection of identifiers and metamodel objects. An arbitrary precision integer is
+    ///   recorded as the integer that it equals.
+    /// - Returns: The recorded value, or `nil` for `nil`, for an arbitrary precision integer
+    ///   beyond the range of `Int`, and for any other kind of value.
     public init?(_ value: (any EcoreValue)?) {
         guard let value else { return nil }
         switch value {
         case let text as String: self = .string(text)
         case let flag as Bool: self = .bool(flag)
         case let number as Int: self = .int(number)
+        case let number as EBigInteger:
+            guard let integer = EcoreNumber.int(number) else { return nil }
+            self = .int(integer)
         case let identifier as EUUID: self = .identifier(identifier)
         case let identifiers as [EUUID]: self = .identifiers(identifiers)
         case let array as EcoreValueArray:

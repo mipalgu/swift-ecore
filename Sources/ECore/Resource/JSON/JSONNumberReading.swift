@@ -4,13 +4,16 @@
 //
 //  Copyright © 2026 Rene Hexel. All rights reserved.
 //
+import EMFBase
 import Foundation
 
 /// A number of a model document together with the text that gives its exact value.
 ///
-/// `JSONSerialization` reads the integer `-0` as zero, which has no sign. The reader keeps
-/// such a number as it was read, so that it is still an integer, and pairs it with the text
-/// that a floating point attribute reads as negative zero.
+/// `JSONSerialization` reads the integer `-0` as zero, which has no sign, and may round a
+/// number with many digits. The reader keeps such a number as it was read, so that its kind
+/// stays the same, and pairs it with the text that gives its exact value: the text that a
+/// floating point attribute reads as negative zero, or the digits of a long number as they
+/// were written.
 struct JSONNumberText: CustomStringConvertible {
     /// The number as `JSONSerialization` read it.
     let number: NSNumber
@@ -69,38 +72,72 @@ enum JSONNumbers {
         return JSONText.number(value) ?? text
     }
 
-    // MARK: Negative Zero
+    // MARK: Exact Numbers
 
-    /// Restores the sign of the integers written as `-0` that `JSONSerialization` read as zero.
+    /// The least number of digits of a number that `JSONSerialization` may not read exactly.
     ///
-    /// A document is only parsed a second time if a scan of its text finds `-0` outside
-    /// strings (see ``OrderedJSON/mayContainNegativeZero(_:)``). Each such integer then
-    /// becomes a ``JSONNumberText`` that remains the integer zero but reads as `-0.0` into a
-    /// floating point attribute; every other value is left exactly as it was read. A key
-    /// that occurs more than once in an object is left as it was read.
+    /// A number with fewer digits, counted before its exponent, reads as exactly the number
+    /// written, or as the `Double` nearest to it if that `Double` is faithful to it (see
+    /// ``needsExactText(_:digits:)``). On Apple platforms, `JSONSerialization` holds up to 38
+    /// digits, but reads a number of up to 17 significant digits as the nearest `Double`; on
+    /// other platforms, a floating point number holds 15 digits faithfully.
+    #if canImport(Darwin)
+    static let longNumberDigits = 39
+    #else
+    static let longNumberDigits = 16
+    #endif
+
+    /// Whether a number needs its text to be read exactly.
+    ///
+    /// A number needs its text if it has at least ``longNumberDigits`` digits, or if it has
+    /// more digits than a `Double` always holds faithfully and the `Double` nearest to it is
+    /// not faithful to it, so that reading it as that `Double` would lose a digit.
+    ///
+    /// - Parameters:
+    ///   - text: The text of the number.
+    ///   - digits: The number of digits before its exponent.
+    /// - Returns: Whether the number is to be read from its text.
+    static func needsExactText(_ text: String, digits: Int) -> Bool {
+        digits >= longNumberDigits
+            || (digits > NumeralShape.faithfulDigits && EcoreTypeConverter.faithfulDouble(from: text) == nil)
+    }
+
+    /// Restores the exact value of the numbers that `JSONSerialization` did not read exactly.
+    ///
+    /// A document is only parsed a second time if a scan of its text finds `-0`, or a number
+    /// that needs its text (see ``needsExactText(_:digits:)``), outside strings (see
+    /// ``OrderedJSON/mayNeedExactNumbers(_:)``). Each integer written as `-0` then becomes a
+    /// ``JSONNumberText`` that remains the integer zero but reads as `-0.0` into a floating
+    /// point attribute, and each long number a ``JSONNumberText`` with the digits as they
+    /// were written; every other value is left exactly as it was read. A key that occurs
+    /// more than once in an object is left as it was read.
     ///
     /// - Parameters:
     ///   - json: The document as `JSONSerialization` read it.
     ///   - data: The UTF-8 text of the document.
-    /// - Returns: The document with the sign of each negative zero integer restored.
-    static func restoringNegativeZeros(in json: Any, of data: Data) -> Any {
-        guard OrderedJSON.mayContainNegativeZero(data),
-            let ordered = try? OrderedJSON.parse(data, keepingNegativeZero: true)
+    /// - Returns: The document with the exact value of each such number restored.
+    static func restoringExactNumbers(in json: Any, of data: Data) -> Any {
+        guard OrderedJSON.mayNeedExactNumbers(data),
+            let ordered = try? OrderedJSON.parse(data, keepingNegativeZero: true, keepingLongNumbers: true)
         else { return json }
         return restored(json, from: ordered) ?? json
     }
 
-    /// The value with the sign of its negative zero integers restored.
+    /// The value with the exact value of its numbers restored.
     ///
     /// - Parameters:
     ///   - json: A value as `JSONSerialization` read it.
-    ///   - ordered: The same value as an ordered parse that keeps negative zero read it.
-    /// - Returns: The changed value, or `nil` if the value holds no negative zero integer.
+    ///   - ordered: The same value as an ordered parse that keeps negative zero and the text
+    ///     of long numbers read it.
+    /// - Returns: The changed value, or `nil` if the value holds no number to restore.
     private static func restored(_ json: Any, from ordered: OrderedJSON) -> Any? {
         switch ordered {
         case .number(let value) where value == 0 && value.sign == .minus:
             guard let number = json as? NSNumber, JSONScalarKind.of(number) == .integer else { return nil }
             return JSONNumberText(number: number, text: JSONText.number(value) ?? number.stringValue)
+        case .numberText(let text):
+            guard let number = json as? NSNumber, JSONScalarKind.of(number) != .boolean else { return nil }
+            return JSONNumberText(number: number, text: text)
         case .array(let elements):
             guard var array = json as? [Any], array.count == elements.count else { return nil }
             var isChanged = false

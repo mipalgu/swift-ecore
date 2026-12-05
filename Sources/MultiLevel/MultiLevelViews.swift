@@ -175,6 +175,9 @@ public struct LevelPairView: Sendable {
     }
 
     /// The deep values of an Ecore value.
+    ///
+    /// An arbitrary precision number is an integer if it equals an `Int`, otherwise the real
+    /// number nearest to it.
     static func deepValues(of value: (any EcoreValue)?) -> [DeepValue] {
         switch value {
         case nil: return []
@@ -184,6 +187,8 @@ public struct LevelPairView: Sendable {
         case let number as Int64: return [.integer(Int(number))]
         case let number as Double: return [.real(number)]
         case let number as Float: return [.real(Double(number))]
+        case let number as EBigInteger: return exactDeepValues(of: number)
+        case let number as EBigDecimal: return exactDeepValues(of: number)
         case let id as EUUID: return [.object(id)]
         case let object as any EObject: return [.object(object.id)]
         case let array as EcoreValueArray: return array.values.flatMap { deepValues(of: $0) }
@@ -195,6 +200,16 @@ public struct LevelPairView: Sendable {
         case let values as [any EcoreValue]: return values.flatMap { deepValues(of: $0) }
         default: return []
         }
+    }
+
+    /// The deep value of an arbitrary precision number.
+    ///
+    /// - Parameter number: An ``EBigInteger`` or an ``EBigDecimal``.
+    /// - Returns: The integer that the number equals within the range of `Int`, otherwise the
+    ///   real number nearest to it.
+    static func exactDeepValues(of number: any EcoreValue) -> [DeepValue] {
+        if let integer = EcoreTypeConverter.exactInt(number) { return [.integer(integer)] }
+        return Double("\(number)").map { [.real($0)] } ?? []
     }
 }
 

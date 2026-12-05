@@ -22,24 +22,28 @@ import Foundation
 /// let result2 = try abs(-3.14 as EDouble) // Result: 3.14 as EDouble
 /// ```
 ///
+/// The absolute value has the type of the value, an ``EBigInteger`` included, even within
+/// the range of `Int`. The absolute value of the smallest integer of a fixed-width type,
+/// which that type cannot hold, is exact and normalised as ``EcoreNumber`` describes.
+///
 /// - Parameter value: The numeric value to compute absolute value for
-/// - Returns: The absolute value with the same type as input
+/// - Returns: The absolute value
 /// - Throws: `OCLError.invalidArguments` if the value is not numeric
 @inlinable
 public func abs(_ value: any EcoreValue) throws -> any EcoreValue {
     switch value {
     case let int as EInt:
-        return Swift.abs(int)
+        return OCLExactArithmetic.magnitude(int)
     case let double as EDouble:
         return Swift.abs(double)
     case let float as EFloat:
         return Swift.abs(float)
     case let byte as EByte:
-        return Swift.abs(byte)
+        return OCLExactArithmetic.magnitude(byte)
     case let short as EShort:
-        return Swift.abs(short)
+        return OCLExactArithmetic.magnitude(short)
     case let long as ELong:
-        return Swift.abs(long)
+        return OCLExactArithmetic.magnitude(long)
     case let bigInt as EBigInteger:
         return bigInt < 0 ? -bigInt : bigInt
     case let bigDecimal as EBigDecimal:
@@ -60,21 +64,18 @@ public func abs(_ value: any EcoreValue) throws -> any EcoreValue {
 /// let result2 = try floor(-2.3 as EDouble) // Result: -3
 /// ```
 ///
+/// The value rounds exactly, to the largest integer not greater than the value, as
+/// ``EcoreNumber/bigInteger(rounding:_:)`` rounds it under
+/// ``EcoreNumberRoundingRule/down``: a floating point number by its binary value and a
+/// decimal number by all of its digits.
+///
 /// - Parameter value: The Real value to compute floor for
 /// - Returns: The floor as an Integer
-/// - Throws: `OCLError.invalidArguments` if the value is not a Real
+/// - Throws: `OCLError.invalidArguments` if the value is not a Real, or if its floor is not
+///   within the range of Integer, as for an infinite value or one that is not a number
 @inlinable
 public func floor(_ value: any EcoreValue) throws -> EInt {
-    switch value {
-    case let double as EDouble:
-        return EInt(Foundation.floor(double))
-    case let float as EFloat:
-        return EInt(Foundation.floor(EDouble(float)))
-    case let bigDecimal as EBigDecimal:
-        return EInt(Foundation.floor(Double(bigDecimal.description) ?? 0))
-    default:
-        throw OCLError.invalidArguments("floor requires a Real value, got \(type(of: value))")
-    }
+    try OCLExactArithmetic.integral(value, .down, operation: "floor")
 }
 
 /// Returns the rounded value to the nearest integer (OCL Real.round()).
@@ -88,24 +89,21 @@ public func floor(_ value: any EcoreValue) throws -> EInt {
 /// let result1 = try round(3.6 as EDouble)  // Result: 4
 /// let result2 = try round(3.5 as EDouble)  // Result: 4 (ties go to larger)
 /// let result3 = try round(-2.3 as EDouble) // Result: -2
+/// let result4 = try round(-2.5 as EDouble) // Result: -2 (ties go to larger)
 /// ```
+///
+/// The value rounds exactly, as ``EcoreNumber/bigInteger(rounding:_:)`` rounds it under
+/// ``EcoreNumberRoundingRule/toNearestOrUp``: a floating point number by its binary value
+/// and a decimal number by all of its digits, a tie going to the larger integer, so that
+/// `-2.5` rounds to `-2`.
 ///
 /// - Parameter value: The Real value to round
 /// - Returns: The rounded value as an Integer
-/// - Throws: `OCLError.invalidArguments` if the value is not a Real
+/// - Throws: `OCLError.invalidArguments` if the value is not a Real, or if the rounded value
+///   is not within the range of Integer, as for an infinite value or one that is not a number
 @inlinable
 public func round(_ value: any EcoreValue) throws -> EInt {
-    switch value {
-    case let double as EDouble:
-        // OCL round: ties go to larger integer
-        return EInt(Foundation.round(double))
-    case let float as EFloat:
-        return EInt(Foundation.round(EDouble(float)))
-    case let bigDecimal as EBigDecimal:
-        return EInt(Foundation.round(Double(bigDecimal.description) ?? 0))
-    default:
-        throw OCLError.invalidArguments("round requires a Real value, got \(type(of: value))")
-    }
+    try OCLExactArithmetic.integral(value, .toNearestOrUp, operation: "round")
 }
 
 /// Returns the ceiling (smallest integer not smaller than the input) of a real value.
@@ -120,32 +118,37 @@ public func round(_ value: any EcoreValue) throws -> EInt {
 /// let result3 = try ceiling(5.0 as EDouble)   // Result: 5
 /// ```
 ///
+/// The value rounds exactly, to the smallest integer not less than the value, as
+/// ``EcoreNumber/bigInteger(rounding:_:)`` rounds it under
+/// ``EcoreNumberRoundingRule/up``: a floating point number by its binary value and a
+/// decimal number by all of its digits.
+///
 /// - Parameter value: The Real value to compute ceiling for
 /// - Returns: The ceiling value as an Integer
-/// - Throws: `OCLError.invalidArguments` if the value is not a Real
+/// - Throws: `OCLError.invalidArguments` if the value is not a Real, or if its ceiling is not
+///   within the range of Integer, as for an infinite value or one that is not a number
 @inlinable
 public func ceiling(_ value: any EcoreValue) throws -> EInt {
-    switch value {
-    case let double as EDouble:
-        return EInt(Foundation.ceil(double))
-    case let float as EFloat:
-        return EInt(Foundation.ceil(EDouble(float)))
-    case let bigDecimal as EBigDecimal:
-        return EInt(Foundation.ceil(Double(bigDecimal.description) ?? 0))
-    default:
-        throw OCLError.invalidArguments("ceiling requires a Real value, got \(type(of: value))")
-    }
+    try OCLExactArithmetic.integral(value, .up, operation: "ceiling")
 }
 
 /// Returns the maximum of two numeric values (OCL Integer/Real.max()).
 ///
 /// Compares two numeric values and returns the larger one.
-/// Follows OCL type coercion rules: Integer conformsTo Real.
 ///
-/// ## Type Coercion Rules
-/// - Integer types (EByte, EShort, EInt, ELong) promote to largest type
-/// - Real types (EFloat, EDouble, EBigDecimal) promote to most precise type
-/// - Integer + Real → Real (Integer promoted to Real)
+/// The exact values of the numbers, as ``EcoreNumber/compare(_:_:)`` orders them, choose
+/// the operand; of two equal numbers, the right operand is chosen, and if either operand is
+/// not a number value (NaN), the left one. The result is the chosen operand converted to
+/// the type that the types of the operands give, if that type holds its value exactly, and
+/// the chosen operand itself otherwise, so that no digit is lost:
+///
+/// - Two operands of one type give that type, an ``EBigInteger`` included, even within the
+///   range of `Int`.
+/// - Fixed-width integers give an ``EInt`` if either operand is one, and the wider of their
+///   types otherwise; an ``EBigInteger`` gives an ``EInt`` beside an ``EInt`` and an
+///   ``EBigInteger`` beside another integer type.
+/// - An ``EBigDecimal`` operand gives an ``EBigDecimal``, otherwise an ``EDouble`` operand an
+///   ``EDouble``, otherwise an ``EFloat`` operand an ``EFloat``.
 ///
 /// ## Examples
 /// ```swift
@@ -161,171 +164,28 @@ public func ceiling(_ value: any EcoreValue) throws -> EInt {
 /// - Throws: `OCLError.invalidArguments` if either value is not numeric
 @inlinable
 public func max(_ left: any EcoreValue, _ right: any EcoreValue) throws -> any EcoreValue {
-    // Handle all integer type combinations - promote to largest integer type
-    switch (left, right) {
-    // EInt combinations
-    case (let l as EInt, let r as EInt):
-        return Swift.max(l, r)
-    case (let l as EInt, let r as EByte):
-        return Swift.max(l, EInt(r))
-    case (let l as EByte, let r as EInt):
-        return Swift.max(EInt(l), r)
-    case (let l as EInt, let r as EShort):
-        return Swift.max(l, EInt(r))
-    case (let l as EShort, let r as EInt):
-        return Swift.max(EInt(l), r)
-    case (let l as EInt, let r as ELong):
-        return Swift.max(l, EInt(r))
-    case (let l as ELong, let r as EInt):
-        return Swift.max(EInt(l), r)
-
-    // EByte combinations
-    case (let l as EByte, let r as EByte):
-        return Swift.max(l, r)
-    case (let l as EByte, let r as EShort):
-        return Swift.max(EShort(l), r)
-    case (let l as EShort, let r as EByte):
-        return Swift.max(l, EShort(r))
-    case (let l as EByte, let r as ELong):
-        return Swift.max(ELong(l), r)
-    case (let l as ELong, let r as EByte):
-        return Swift.max(l, ELong(r))
-
-    // EShort combinations
-    case (let l as EShort, let r as EShort):
-        return Swift.max(l, r)
-    case (let l as EShort, let r as ELong):
-        return Swift.max(ELong(l), r)
-    case (let l as ELong, let r as EShort):
-        return Swift.max(l, ELong(r))
-
-    // ELong combinations
-    case (let l as ELong, let r as ELong):
-        return Swift.max(l, r)
-
-    // Real type combinations - promote to most precise real type
-    case (let l as EFloat, let r as EFloat):
-        return Swift.max(l, r)
-    case (let l as EDouble, let r as EDouble):
-        return Swift.max(l, r)
-    case (let l as EBigDecimal, let r as EBigDecimal):
-        return Swift.max(l, r)
-    case (let l as EFloat, let r as EDouble):
-        return Swift.max(EDouble(l), r)
-    case (let l as EDouble, let r as EFloat):
-        return Swift.max(l, EDouble(r))
-    case (let l as EFloat, let r as EBigDecimal):
-        return Swift.max(EBigDecimal(Double(l)), r)
-    case (let l as EBigDecimal, let r as EFloat):
-        return Swift.max(l, EBigDecimal(Double(r)))
-    case (let l as EDouble, let r as EBigDecimal):
-        return Swift.max(EBigDecimal(l), r)
-    case (let l as EBigDecimal, let r as EDouble):
-        return Swift.max(l, EBigDecimal(r))
-
-    // Integer + Real combinations - promote to Real
-    case (let l as EInt, let r as EFloat):
-        return Swift.max(EFloat(l), r)
-    case (let l as EFloat, let r as EInt):
-        return Swift.max(l, EFloat(r))
-    case (let l as EInt, let r as EDouble):
-        return Swift.max(EDouble(l), r)
-    case (let l as EDouble, let r as EInt):
-        return Swift.max(l, EDouble(r))
-    case (let l as EInt, let r as EBigDecimal):
-        return Swift.max(EBigDecimal(l), r)
-    case (let l as EBigDecimal, let r as EInt):
-        return Swift.max(l, EBigDecimal(r))
-
-    // Other integer + Real combinations
-    case (let l as EByte, let r as EFloat):
-        return Swift.max(EFloat(l), r)
-    case (let l as EFloat, let r as EByte):
-        return Swift.max(l, EFloat(r))
-    case (let l as EByte, let r as EDouble):
-        return Swift.max(EDouble(l), r)
-    case (let l as EDouble, let r as EByte):
-        return Swift.max(l, EDouble(r))
-
-    case (let l as EShort, let r as EFloat):
-        return Swift.max(EFloat(l), r)
-    case (let l as EFloat, let r as EShort):
-        return Swift.max(l, EFloat(r))
-    case (let l as EShort, let r as EDouble):
-        return Swift.max(EDouble(l), r)
-    case (let l as EDouble, let r as EShort):
-        return Swift.max(l, EDouble(r))
-
-    case (let l as ELong, let r as EFloat):
-        return Swift.max(EFloat(l), r)
-    case (let l as EFloat, let r as ELong):
-        return Swift.max(l, EFloat(r))
-    case (let l as ELong, let r as EDouble):
-        return Swift.max(EDouble(l), r)
-    case (let l as EDouble, let r as ELong):
-        return Swift.max(l, EDouble(r))
-
-    // BigInteger combinations
-    case (let l as EBigInteger, let r as EBigInteger):
-        return Swift.max(l, r)
-    case (let l as EBigInteger, let r as EInt):
-        return Swift.max(EInt(l), r)
-    case (let l as EInt, let r as EBigInteger):
-        return Swift.max(l, EInt(r))
-    case (let l as EBigInteger, let r as EByte):
-        return Swift.max(l, EBigInteger(r))
-    case (let l as EByte, let r as EBigInteger):
-        return Swift.max(EBigInteger(l), r)
-    case (let l as EBigInteger, let r as EShort):
-        return Swift.max(l, EBigInteger(r))
-    case (let l as EShort, let r as EBigInteger):
-        return Swift.max(EBigInteger(l), r)
-    case (let l as EBigInteger, let r as ELong):
-        return Swift.max(l, EBigInteger(r))
-    case (let l as ELong, let r as EBigInteger):
-        return Swift.max(EBigInteger(l), r)
-    case (let l as EBigInteger, let r as EFloat):
-        return Swift.max(EFloat(l), r)
-    case (let l as EFloat, let r as EBigInteger):
-        return Swift.max(l, EFloat(r))
-    case (let l as EBigInteger, let r as EDouble):
-        return Swift.max(EDouble(l), r)
-    case (let l as EDouble, let r as EBigInteger):
-        return Swift.max(l, EDouble(r))
-    case (let l as EBigInteger, let r as EBigDecimal):
-        return Swift.max(EBigDecimal(l), r)
-    case (let l as EBigDecimal, let r as EBigInteger):
-        return Swift.max(l, EBigDecimal(r))
-
-    // Mixed BigDecimal combinations with smaller integer types
-    case (let l as EByte, let r as EBigDecimal):
-        return Swift.max(EBigDecimal(Int(l)), r)
-    case (let l as EBigDecimal, let r as EByte):
-        return Swift.max(l, EBigDecimal(Int(r)))
-    case (let l as EShort, let r as EBigDecimal):
-        return Swift.max(EBigDecimal(Int(l)), r)
-    case (let l as EBigDecimal, let r as EShort):
-        return Swift.max(l, EBigDecimal(Int(r)))
-    case (let l as ELong, let r as EBigDecimal):
-        return Swift.max(EBigDecimal(Int(l)), r)
-    case (let l as EBigDecimal, let r as ELong):
-        return Swift.max(l, EBigDecimal(Int(r)))
-
-    default:
-        throw OCLError.invalidArguments(
-            "max requires numeric values, got \(type(of: left)) and \(type(of: right))")
-    }
+    if let result = OCLExactArithmetic.extreme(left, right, larger: true) { return result }
+    throw OCLError.invalidArguments(
+        "max requires numeric values, got \(type(of: left)) and \(type(of: right))")
 }
 
 /// Returns the minimum of two numeric values (OCL Integer/Real.min()).
 ///
 /// Compares two numeric values and returns the smaller one.
-/// Follows OCL type coercion rules: Integer conformsTo Real.
 ///
-/// ## Type Coercion Rules
-/// - Integer types (EByte, EShort, EInt, ELong) promote to largest type
-/// - Real types (EFloat, EDouble, EBigDecimal) promote to most precise type
-/// - Integer + Real → Real (Integer promoted to Real)
+/// The exact values of the numbers, as ``EcoreNumber/compare(_:_:)`` orders them, choose
+/// the operand; of two equal numbers, the left operand is chosen, and if either operand is
+/// not a number value (NaN), the left one. The result is the chosen operand converted to
+/// the type that the types of the operands give, if that type holds its value exactly, and
+/// the chosen operand itself otherwise, so that no digit is lost:
+///
+/// - Two operands of one type give that type, an ``EBigInteger`` included, even within the
+///   range of `Int`.
+/// - Fixed-width integers give an ``EInt`` if either operand is one, and the wider of their
+///   types otherwise; an ``EBigInteger`` gives an ``EInt`` beside an ``EInt`` and an
+///   ``EBigInteger`` beside another integer type.
+/// - An ``EBigDecimal`` operand gives an ``EBigDecimal``, otherwise an ``EDouble`` operand an
+///   ``EDouble``, otherwise an ``EFloat`` operand an ``EFloat``.
 ///
 /// ## Examples
 /// ```swift
@@ -341,160 +201,9 @@ public func max(_ left: any EcoreValue, _ right: any EcoreValue) throws -> any E
 /// - Throws: `OCLError.invalidArguments` if either value is not numeric
 @inlinable
 public func min(_ left: any EcoreValue, _ right: any EcoreValue) throws -> any EcoreValue {
-    // Handle all integer type combinations - promote to largest integer type
-    switch (left, right) {
-    // EInt combinations
-    case (let l as EInt, let r as EInt):
-        return Swift.min(l, r)
-    case (let l as EInt, let r as EByte):
-        return Swift.min(l, EInt(r))
-    case (let l as EByte, let r as EInt):
-        return Swift.min(EInt(l), r)
-    case (let l as EInt, let r as EShort):
-        return Swift.min(l, EInt(r))
-    case (let l as EShort, let r as EInt):
-        return Swift.min(EInt(l), r)
-    case (let l as EInt, let r as ELong):
-        return Swift.min(l, EInt(r))
-    case (let l as ELong, let r as EInt):
-        return Swift.min(EInt(l), r)
-
-    // EByte combinations
-    case (let l as EByte, let r as EByte):
-        return Swift.min(l, r)
-    case (let l as EByte, let r as EShort):
-        return Swift.min(EShort(l), r)
-    case (let l as EShort, let r as EByte):
-        return Swift.min(l, EShort(r))
-    case (let l as EByte, let r as ELong):
-        return Swift.min(ELong(l), r)
-    case (let l as ELong, let r as EByte):
-        return Swift.min(l, ELong(r))
-
-    // EShort combinations
-    case (let l as EShort, let r as EShort):
-        return Swift.min(l, r)
-    case (let l as EShort, let r as ELong):
-        return Swift.min(ELong(l), r)
-    case (let l as ELong, let r as EShort):
-        return Swift.min(l, ELong(r))
-
-    // ELong combinations
-    case (let l as ELong, let r as ELong):
-        return Swift.min(l, r)
-
-    // Real type combinations - promote to most precise real type
-    case (let l as EFloat, let r as EFloat):
-        return Swift.min(l, r)
-    case (let l as EDouble, let r as EDouble):
-        return Swift.min(l, r)
-    case (let l as EBigDecimal, let r as EBigDecimal):
-        return Swift.min(l, r)
-    case (let l as EFloat, let r as EDouble):
-        return Swift.min(EDouble(l), r)
-    case (let l as EDouble, let r as EFloat):
-        return Swift.min(l, EDouble(r))
-    case (let l as EFloat, let r as EBigDecimal):
-        return Swift.min(EBigDecimal(Double(l)), r)
-    case (let l as EBigDecimal, let r as EFloat):
-        return Swift.min(l, EBigDecimal(Double(r)))
-    case (let l as EDouble, let r as EBigDecimal):
-        return Swift.min(EBigDecimal(l), r)
-    case (let l as EBigDecimal, let r as EDouble):
-        return Swift.min(l, EBigDecimal(r))
-
-    // Integer + Real combinations - promote to Real
-    case (let l as EInt, let r as EFloat):
-        return Swift.min(EFloat(l), r)
-    case (let l as EFloat, let r as EInt):
-        return Swift.min(l, EFloat(r))
-    case (let l as EInt, let r as EDouble):
-        return Swift.min(EDouble(l), r)
-    case (let l as EDouble, let r as EInt):
-        return Swift.min(l, EDouble(r))
-    case (let l as EInt, let r as EBigDecimal):
-        return Swift.min(EBigDecimal(l), r)
-    case (let l as EBigDecimal, let r as EInt):
-        return Swift.min(l, EBigDecimal(r))
-
-    // Other integer + Real combinations
-    case (let l as EByte, let r as EFloat):
-        return Swift.min(EFloat(l), r)
-    case (let l as EFloat, let r as EByte):
-        return Swift.min(l, EFloat(r))
-    case (let l as EByte, let r as EDouble):
-        return Swift.min(EDouble(l), r)
-    case (let l as EDouble, let r as EByte):
-        return Swift.min(l, EDouble(r))
-
-    case (let l as EShort, let r as EFloat):
-        return Swift.min(EFloat(l), r)
-    case (let l as EFloat, let r as EShort):
-        return Swift.min(l, EFloat(r))
-    case (let l as EShort, let r as EDouble):
-        return Swift.min(EDouble(l), r)
-    case (let l as EDouble, let r as EShort):
-        return Swift.min(l, EDouble(r))
-
-    case (let l as ELong, let r as EFloat):
-        return Swift.min(EFloat(l), r)
-    case (let l as EFloat, let r as ELong):
-        return Swift.min(l, EFloat(r))
-    case (let l as ELong, let r as EDouble):
-        return Swift.min(EDouble(l), r)
-    case (let l as EDouble, let r as ELong):
-        return Swift.min(l, EDouble(r))
-
-    // BigInteger combinations
-    case (let l as EBigInteger, let r as EBigInteger):
-        return Swift.min(l, r)
-    case (let l as EBigInteger, let r as EInt):
-        return Swift.min(EInt(l), r)
-    case (let l as EInt, let r as EBigInteger):
-        return Swift.min(l, EInt(r))
-    case (let l as EBigInteger, let r as EByte):
-        return Swift.min(l, EBigInteger(r))
-    case (let l as EByte, let r as EBigInteger):
-        return Swift.min(EBigInteger(l), r)
-    case (let l as EBigInteger, let r as EShort):
-        return Swift.min(l, EBigInteger(r))
-    case (let l as EShort, let r as EBigInteger):
-        return Swift.min(EBigInteger(l), r)
-    case (let l as EBigInteger, let r as ELong):
-        return Swift.min(l, EBigInteger(r))
-    case (let l as ELong, let r as EBigInteger):
-        return Swift.min(EBigInteger(l), r)
-    case (let l as EBigInteger, let r as EFloat):
-        return Swift.min(EFloat(l), r)
-    case (let l as EFloat, let r as EBigInteger):
-        return Swift.min(l, EFloat(r))
-    case (let l as EBigInteger, let r as EDouble):
-        return Swift.min(EDouble(l), r)
-    case (let l as EDouble, let r as EBigInteger):
-        return Swift.min(l, EDouble(r))
-    case (let l as EBigInteger, let r as EBigDecimal):
-        return Swift.min(EBigDecimal(l), r)
-    case (let l as EBigDecimal, let r as EBigInteger):
-        return Swift.min(l, EBigDecimal(r))
-
-    // Mixed BigDecimal combinations with smaller integer types
-    case (let l as EByte, let r as EBigDecimal):
-        return Swift.min(EBigDecimal(Int(l)), r)
-    case (let l as EBigDecimal, let r as EByte):
-        return Swift.min(l, EBigDecimal(Int(r)))
-    case (let l as EShort, let r as EBigDecimal):
-        return Swift.min(EBigDecimal(Int(l)), r)
-    case (let l as EBigDecimal, let r as EShort):
-        return Swift.min(l, EBigDecimal(Int(r)))
-    case (let l as ELong, let r as EBigDecimal):
-        return Swift.min(EBigDecimal(Int(l)), r)
-    case (let l as EBigDecimal, let r as ELong):
-        return Swift.min(l, EBigDecimal(Int(r)))
-
-    default:
-        throw OCLError.invalidArguments(
-            "min requires numeric arguments, got \(type(of: left)) and \(type(of: right))")
-    }
+    if let result = OCLExactArithmetic.extreme(left, right, larger: false) { return result }
+    throw OCLError.invalidArguments(
+        "min requires numeric arguments, got \(type(of: left)) and \(type(of: right))")
 }
 
 /// Raises a numeric value to the power of another numeric value.
@@ -504,14 +213,21 @@ public func min(_ left: any EcoreValue, _ right: any EcoreValue) throws -> any E
 /// Result type follows OCL rules: if either operand is Real, result is Real; otherwise Integer.
 ///
 /// ## Type Coercion Rules
-/// - Integer ^ Integer → Integer (if result fits in ELong range)
+/// - Integer ^ Integer → Integer, computed exactly for a non-negative exponent: an `ELong`
+///   for an `EInt` or `ELong` operand, an `EInt` for `EByte` and `EShort` operands, or,
+///   if that type does not hold the power, the normalised power as ``EcoreNumber`` describes
+/// - EInt ^ EInt with a negative exponent → Real
+/// - Other fixed-width Integer ^ Integer with a negative exponent → the Real power truncated
+///   towards zero as the Integer type, or the Real power if that type does not hold it
 /// - Real ^ Any → Real
 /// - Any ^ Real → Real
-/// - Large integer results promote to EBigInteger
+/// - EBigInteger ^ Integer (or Integer ^ EBigInteger) → the exact power as an
+///   ``EBigInteger``, even within the range of `Int`, for a non-negative exponent
+/// - A power too large to compute exactly → Real
 ///
 /// ## Examples
 /// ```swift
-/// let result1 = try power(2 as EInt, 3 as EInt)        // Result: 8 as EInt
+/// let result1 = try power(2 as EInt, 3 as EInt)        // Result: 8 as ELong
 /// let result2 = try power(2.5 as EDouble, 2 as EInt)   // Result: 6.25 as EDouble
 /// let result3 = try power(4 as EInt, 0.5 as EDouble)   // Result: 2.0 as EDouble
 /// ```
@@ -583,65 +299,51 @@ public func power(_ base: any EcoreValue, _ exponent: any EcoreValue) throws -> 
 
     // Integer ^ Integer cases -> Integer result (if possible)
     case (let b as EInt, let e as EInt):
-        if e >= 0 {
-            let result = Foundation.pow(EDouble(b), EDouble(e))
-            // Check if result fits in ELong
-            if result <= EDouble(ELong.max) && result >= EDouble(ELong.min)
-                && result.truncatingRemainder(dividingBy: 1) == 0
-            {
-                return ELong(result)
-            } else {
-                // Convert to BigInteger for large results
-                return EBigInteger(String(Int64(result))) ?? EBigInteger(0)
-            }
-        } else {
-            // Negative exponent -> Real result
-            return Foundation.pow(EDouble(b), EDouble(e))
-        }
+        // A negative exponent, or a power too large to compute exactly, gives a Real
+        return OCLExactArithmetic.power(b, e, as: ELong.self) ?? Foundation.pow(EDouble(b), EDouble(e))
 
     case (let b as EByte, let e as EByte):
-        let result = Foundation.pow(EDouble(b), EDouble(e))
-        return EInt(result)
+        return OCLExactArithmetic.power(b, e, as: EInt.self)
+            ?? OCLExactArithmetic.truncated(Foundation.pow(EDouble(b), EDouble(e)), as: EInt.self)
     case (let b as EByte, let e as EShort):
-        let result = Foundation.pow(EDouble(b), EDouble(e))
-        return EInt(result)
+        return OCLExactArithmetic.power(b, e, as: EInt.self)
+            ?? OCLExactArithmetic.truncated(Foundation.pow(EDouble(b), EDouble(e)), as: EInt.self)
     case (let b as EByte, let e as EInt):
-        let result = Foundation.pow(EDouble(b), EDouble(e))
-        return ELong(result)
+        return OCLExactArithmetic.power(b, e, as: ELong.self)
+            ?? OCLExactArithmetic.truncated(Foundation.pow(EDouble(b), EDouble(e)), as: ELong.self)
     case (let b as EShort, let e as EByte):
-        let result = Foundation.pow(EDouble(b), EDouble(e))
-        return EInt(result)
+        return OCLExactArithmetic.power(b, e, as: EInt.self)
+            ?? OCLExactArithmetic.truncated(Foundation.pow(EDouble(b), EDouble(e)), as: EInt.self)
     case (let b as EShort, let e as EShort):
-        let result = Foundation.pow(EDouble(b), EDouble(e))
-        return EInt(result)
+        return OCLExactArithmetic.power(b, e, as: EInt.self)
+            ?? OCLExactArithmetic.truncated(Foundation.pow(EDouble(b), EDouble(e)), as: EInt.self)
     case (let b as EShort, let e as EInt):
-        let result = Foundation.pow(EDouble(b), EDouble(e))
-        return ELong(result)
+        return OCLExactArithmetic.power(b, e, as: ELong.self)
+            ?? OCLExactArithmetic.truncated(Foundation.pow(EDouble(b), EDouble(e)), as: ELong.self)
     case (let b as ELong, let e as EByte):
-        let result = Foundation.pow(EDouble(b), EDouble(e))
-        return ELong(result)
+        return OCLExactArithmetic.power(b, e, as: ELong.self)
+            ?? OCLExactArithmetic.truncated(Foundation.pow(EDouble(b), EDouble(e)), as: ELong.self)
     case (let b as ELong, let e as EShort):
-        let result = Foundation.pow(EDouble(b), EDouble(e))
-        return ELong(result)
+        return OCLExactArithmetic.power(b, e, as: ELong.self)
+            ?? OCLExactArithmetic.truncated(Foundation.pow(EDouble(b), EDouble(e)), as: ELong.self)
     case (let b as ELong, let e as EInt):
-        let result = Foundation.pow(EDouble(b), EDouble(e))
-        return ELong(result)
+        return OCLExactArithmetic.power(b, e, as: ELong.self)
+            ?? OCLExactArithmetic.truncated(Foundation.pow(EDouble(b), EDouble(e)), as: ELong.self)
     case (let b as ELong, let e as ELong):
-        let result = Foundation.pow(EDouble(b), EDouble(e))
-        if result <= EDouble(ELong.max) && result >= EDouble(ELong.min) {
-            return ELong(result)
-        } else {
-            return EBigInteger(String(Int64(result))) ?? EBigInteger(0)
-        }
+        return OCLExactArithmetic.power(b, e, as: ELong.self)
+            ?? OCLExactArithmetic.truncated(Foundation.pow(EDouble(b), EDouble(e)), as: ELong.self)
 
-    // BigInteger cases - convert to Double for computation
+    // An EBigInteger operand: the exact power, otherwise the Real power
     case (let b as EBigInteger, let e as EInt):
+        if let exact = OCLExactArithmetic.power(b, e) { return exact }
         let baseDouble = Double(b.description) ?? 0
         return Foundation.pow(baseDouble, EDouble(e))
     case (let b as EInt, let e as EBigInteger):
+        if let exact = OCLExactArithmetic.power(b, e) { return exact }
         let expDouble = Double(e.description) ?? 0
         return Foundation.pow(EDouble(b), expDouble)
     case (let b as EBigInteger, let e as EBigInteger):
+        if let exact = OCLExactArithmetic.power(b, e) { return exact }
         let baseDouble = Double(b.description) ?? 0
         let expDouble = Double(e.description) ?? 0
         return Foundation.pow(baseDouble, expDouble)

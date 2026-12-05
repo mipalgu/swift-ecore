@@ -29,8 +29,10 @@ public func not(_ operand: any EcoreValue) throws -> EBoolean {
 
 /// Performs numeric negation on a numeric value.
 ///
-/// Supports negation of all numeric types (Int, Double, Float) and returns
-/// the same type as the input operand.
+/// Supports negation of all numeric types (Int, Double, Float, and the arbitrary precision
+/// ``EBigInteger`` and ``EBigDecimal``) and returns the same type as the input operand. The
+/// negation of the smallest integer of a fixed-width type is exact and normalised as
+/// ``EcoreNumber`` describes, rather than trapping.
 ///
 /// - Parameter operand: The numeric operand to negate
 /// - Returns: The numeric negation of the operand
@@ -39,18 +41,19 @@ public func not(_ operand: any EcoreValue) throws -> EBoolean {
 public func negate(_ operand: any EcoreValue) throws -> any EcoreValue {
     switch operand {
     case let intValue as EInt:
-        return -intValue
+        return OCLExactArithmetic.negation(intValue)
     case let doubleValue as EDouble:
         return -doubleValue
     case let floatValue as EFloat:
         return -floatValue
     case let byteValue as EByte:
-        return -byteValue
+        return OCLExactArithmetic.negation(byteValue)
     case let shortValue as EShort:
-        return -shortValue
+        return OCLExactArithmetic.negation(shortValue)
     case let longValue as ELong:
-        return -longValue
+        return OCLExactArithmetic.negation(longValue)
     default:
+        if let negation = OCLExactArithmetic.negate(operand) { return negation }
         throw OCLError.typeError("Operand of negation must be numeric, got \(type(of: operand))")
     }
 }

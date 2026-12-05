@@ -51,6 +51,10 @@ public enum GenModelFragments {
 
     /// Finds the name of the Ecore element that a generator element describes.
     ///
+    /// An element of another document is found as a native metamodel element where the
+    /// document is a metamodel, so that the document is loaded as the metamodel that the
+    /// generator model describes, and as an object of the document otherwise.
+    ///
     /// - Parameters:
     ///   - object: The generator element.
     ///   - feature: The name of the reference that holds the Ecore element.
@@ -74,8 +78,12 @@ public enum GenModelFragments {
                 target = nil
             }
         case let proxy as ResourceProxy:
-            if let resourceSet {
-                target = await proxy.resolveObject(in: resourceSet)
+            if let resourceSet, await !resourceSet.refusesLocalDocument(proxy.uri, referencedFrom: resource.uri) {
+                if let native = await resourceSet.nativeElement(for: proxy, from: resource.uri) {
+                    target = native
+                } else {
+                    target = await proxy.resolveObject(in: resourceSet)
+                }
             } else {
                 target = nil
             }

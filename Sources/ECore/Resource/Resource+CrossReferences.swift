@@ -126,6 +126,9 @@ extension Resource {
 
     /// Resolves a proxy to the identifier of its target object.
     ///
+    /// A proxy of a document that was read remotely that names a local document, or a file
+    /// on another host, is not resolved (see ``ResourceSet/refusesLocalDocument(_:referencedFrom:)``).
+    ///
     /// - Parameter proxy: The proxy to resolve.
     /// - Returns: The target identifier, or `nil` if the target cannot be found.
     private func resolveTarget(of proxy: ResourceProxy) async -> EUUID? {
@@ -135,6 +138,7 @@ extension Resource {
             return await XPathResolver(resource: self).resolve(fragment)
         }
         guard let resourceSet else { return nil }
+        if await resourceSet.refusesLocalDocument(proxy.uri, referencedFrom: uri) { return nil }
         return await proxy.resolve(in: resourceSet)
     }
 

@@ -5,6 +5,7 @@
 //  Created by Rene Hexel on 4/12/2025.
 //  Copyright © 2025 Rene Hexel. All rights reserved.
 //
+import BigInt
 import EMFBase
 import Foundation
 import OrderedCollections
@@ -710,6 +711,15 @@ public actor XMIParser {
                 continue
             }
 
+            // Arbitrary precision numbers are read exactly, integers within the range of Int as Int
+            if let attribute = enhancedEClass.getStructuralFeature(name: attributeName) as? EAttribute,
+                Self.isExactNumberType(attribute.eType)
+            {
+                let value = Self.exactNumberValue(from: attributeValue, of: attribute.eType)
+                instance.eSet(attributeName, value: EcoreNumber.normalised(value))
+                continue
+            }
+
             // Use type inference to convert string to appropriate type
             let value = inferType(from: attributeValue)
             instance.eSet(attributeName, value: value)
@@ -803,6 +813,33 @@ public actor XMIParser {
         type.name == EcoreDataType.eDate.rawValue
     }
 
+    /// Whether a data type holds arbitrary precision numbers.
+    ///
+    /// - Parameter type: The attribute's type.
+    /// - Returns: `true` for `EBigInteger` and `EBigDecimal`.
+    private static func isExactNumberType(_ type: any EClassifier) -> Bool {
+        type.name == EcoreDataType.eBigInteger.rawValue || type.name == EcoreDataType.eBigDecimal.rawValue
+    }
+
+    /// Converts the text of an arbitrary precision number into a feature value.
+    ///
+    /// An `EBigInteger` is read from an optional sign and decimal digits; the callers
+    /// normalise it as ``EcoreNumber`` describes. An `EBigDecimal` is read as an `Int` or a
+    /// `Double` if that represents the text faithfully, and otherwise as a decimal number that
+    /// holds it exactly (see ``EcoreNumber``). Any other text is kept as it is, so that no
+    /// digit is lost and validation can report it.
+    ///
+    /// - Parameters:
+    ///   - text: The text of the value.
+    ///   - type: The attribute's type, `EBigInteger` or `EBigDecimal`.
+    /// - Returns: The number, or the text if no number represents it faithfully.
+    private static func exactNumberValue(from text: String, of type: any EClassifier) -> any EcoreValue {
+        let value: (any EcoreValue)? =
+            type.name == EcoreDataType.eBigInteger.rawValue
+            ? EcoreTypeConverter.exactBigInteger(from: text) : EcoreTypeConverter.decimalAttributeValue(from: text)
+        return value ?? text
+    }
+
     /// Converts the text of a date attribute into a feature value.
     ///
     /// The text may be in any form that EMF reads (see ``EcoreDateCoding/emfDate(from:)``).
@@ -817,11 +854,15 @@ public actor XMIParser {
     /// Converts the texts of an attribute written as child elements into a feature value.
     ///
     /// A single-valued attribute takes its only text; a many-valued attribute becomes an
-    /// array whose element type follows the declared type (strings or dates) or the
-    /// inferred type of the values (integers, doubles, booleans, or strings). The values
-    /// of an enumeration-typed attribute are the names of the literals that the texts
-    /// denote. Dates are read in the forms that EMF reads; if any text is not a date, the
-    /// values stay texts.
+    /// array whose element type follows the declared type (strings, dates or arbitrary
+    /// precision numbers) or the inferred type of the values (integers, doubles, booleans,
+    /// or strings). The values of an enumeration-typed attribute are the names of the
+    /// literals that the texts denote. Dates are read in the forms that EMF reads, and
+    /// arbitrary precision numbers exactly; if any text is not such a value, the values
+    /// stay texts. Arbitrary precision integers are normalised as ``EcoreNumber`` describes:
+    /// a single integer, or a list whose integers are all within the range of `Int`, holds
+    /// `Int` values. Arbitrary precision decimal numbers are `Int` or `Double` values where
+    /// those represent every text faithfully, and decimal numbers otherwise.
     ///
     /// - Parameters:
     ///   - texts: The text contents of the child elements, in document order.
@@ -839,6 +880,17 @@ public actor XMIParser {
             let values = texts.map(Self.dateValue(from:))
             if !attribute.isMany { return values.first ?? "" }
             if let dates = values as? [Date] { return dates }
+            return texts
+        }
+        if Self.isExactNumberType(attribute.eType) {
+            if !attribute.isMany {
+                return texts.first.map { EcoreNumber.normalised(Self.exactNumberValue(from: $0, of: attribute.eType)) } ?? ""
+            }
+            if attribute.eType.name == EcoreDataType.eBigDecimal.rawValue {
+                return EcoreTypeConverter.decimalAttributeValues(from: texts) ?? texts
+            }
+            let values = texts.map { Self.exactNumberValue(from: $0, of: attribute.eType) }
+            if let integers = values as? [EBigInteger] { return EcoreNumber.normalised(integers) }
             return texts
         }
         let inferred = texts.map { inferType(from: $0) }
@@ -917,7 +969,9 @@ public actor XMIParser {
             annotation.eSet(EcoreFeatureName.contents.rawValue, value: contentIdentifiers)
         }
 
-        if let references = element[EcoreFeatureName.references.rawValue], !references.isEmpty {
+        if let references = Self.referenceList(EcoreFeatureName.references.rawValue, of: element),
+            !references.isEmpty
+        {
             annotation.eSet(EcoreClassifier.XMIParsingConstants.tempReferencesRef, value: references)
         }
         await resource.register(annotation)
@@ -1062,8 +1116,9 @@ public actor XMIParser {
 
         // Parse eSuperTypes - will be resolved in second pass
         let genericSuperTypes = element.children(EcoreFeatureName.eGenericSuperTypes.rawValue)
-            .compactMap { $0[EcoreFeatureName.eClassifier.rawValue] }
-        let superTypeReferences = ([element[.eSuperTypes]].compactMap { $0 } + genericSuperTypes)
+            .compactMap { Self.referenceList(EcoreFeatureName.eClassifier.rawValue, of: $0) }
+        let superTypes = Self.referenceList(EcoreFeatureName.eSuperTypes.rawValue, of: element)
+        let superTypeReferences = ([superTypes].compactMap { $0 } + genericSuperTypes)
             .joined(separator: " ")
         if !superTypeReferences.isEmpty {
             eClass.eSet(EcoreClassifier.XMIParsingConstants.tempESuperTypesRef, value: superTypeReferences)
@@ -1171,10 +1226,10 @@ public actor XMIParser {
         var type = DynamicEObject(eClass: metaclass)
         parsedElementIDs[ObjectIdentifier(element)] = type.id
         if let xmiId = element[.xmiId] { xmiIdMap[xmiId] = type.id }
-        if let classifier = element[EcoreFeatureName.eClassifier.rawValue] {
+        if let classifier = Self.referenceList(EcoreFeatureName.eClassifier.rawValue, of: element) {
             type.eSet(EcoreClassifier.XMIParsingConstants.tempEClassifierRef, value: classifier)
         }
-        if let parameter = element[EcoreFeatureName.eTypeParameter.rawValue] {
+        if let parameter = Self.referenceList(EcoreFeatureName.eTypeParameter.rawValue, of: element) {
             type.eSet(EcoreClassifier.XMIParsingConstants.tempETypeParameterRef, value: parameter)
         }
         await attachGenericTypes(.eUpperBound, to: &type, from: element, in: resource)
@@ -1189,17 +1244,19 @@ public actor XMIParser {
     /// The type is the `eType` attribute. If the element has none, the classifier of its
     /// `eGenericType` child is used, which is how Ecore writes a type that has type
     /// arguments; the raw classifier is the type, and type arguments are not represented.
+    /// Otherwise the type is the `eType` child element, with the class that it names for its
+    /// target.
     ///
     /// - Parameter element: The attribute, reference, operation, or parameter element.
     /// - Returns: The reference text, or `nil` if the element has no type.
     private func typeReference(of element: XElement) -> String? {
         if let eType = element[.eType] { return eType }
-        if let classifier = element.children(EcoreFeatureName.eGenericType.rawValue).first?[
-            EcoreFeatureName.eClassifier.rawValue]
-        {
+        if let classifier = element.children(EcoreFeatureName.eGenericType.rawValue).first.flatMap({
+            Self.referenceList(EcoreFeatureName.eClassifier.rawValue, of: $0)
+        }) {
             return classifier
         }
-        return element.children(XMIAttribute.eType.rawValue).first.flatMap(Self.referenceText(of:))
+        return Self.referenceList(XMIAttribute.eType.rawValue, of: element)
     }
 
     /// Parse an EOperation element together with its parameters.
@@ -1250,12 +1307,12 @@ public actor XMIParser {
             if let value = element.getBool(flag) { object.eSet(flag.rawValue, value: value) }
         }
         let genericExceptions = element.children(EcoreFeatureName.eGenericExceptions.rawValue)
-            .compactMap { $0[EcoreFeatureName.eClassifier.rawValue] }
+            .compactMap { Self.referenceList(EcoreFeatureName.eClassifier.rawValue, of: $0) }
         await attachGenericTypes(.eGenericExceptions, to: &object, from: element, in: resource)
         await attachGenericTypes(.eGenericType, to: &object, from: element, in: resource)
         try await attachTypeParameters(to: &object, from: element, in: resource)
-        let exceptions = ([element[EcoreFeatureName.eExceptions.rawValue]].compactMap { $0 }
-            + genericExceptions).joined(separator: " ")
+        let declaredExceptions = Self.referenceList(EcoreFeatureName.eExceptions.rawValue, of: element)
+        let exceptions = ([declaredExceptions].compactMap { $0 } + genericExceptions).joined(separator: " ")
         if !exceptions.isEmpty {
             object.eSet(EcoreClassifier.XMIParsingConstants.tempEExceptionsRef, value: exceptions)
         }
@@ -1508,7 +1565,7 @@ public actor XMIParser {
         }
 
         // eOpposite will be resolved in second pass - try both eOpposite and opposite attributes
-        if let eOpposite = element[.eOpposite] {
+        if let eOpposite = Self.referenceList(XMIAttribute.eOpposite.rawValue, of: element) {
             reference.eSet(EcoreClassifier.XMIParsingConstants.tempEOppositeRef, value: eOpposite)
             reference.eSet(EcoreClassifier.XMIParsingConstants.tempOppositeType, value: XMIAttribute.eOpposite.rawValue)
             if debug {
@@ -1547,7 +1604,7 @@ public actor XMIParser {
 
         try await attachAnnotations(to: &reference, from: element, in: resource)
         await attachGenericTypes(.eGenericType, to: &reference, from: element, in: resource)
-        if let keys = element[EcoreFeatureName.eKeys.rawValue], !keys.isEmpty {
+        if let keys = Self.referenceList(EcoreFeatureName.eKeys.rawValue, of: element), !keys.isEmpty {
             reference.eSet(EcoreClassifier.XMIParsingConstants.tempEKeysRef, value: keys)
         }
 
@@ -1699,20 +1756,32 @@ public actor XMIParser {
             let href = Self.documentHref(of: reference)
             guard let resolved = await resolveReference(href, using: xpathResolver, in: resource) else {
                 if debug { print("[XMI DEBUG] Declared reference '\(href)' could not be resolved") }
-                proxies.append(ResourceProxy(uri: resource.uri, fragment: reference.fragment, qualifier: reference.qualifier))
+                proxies.append(
+                    ResourceProxy(
+                        uri: resource.uri, fragment: reference.fragment, qualifier: reference.qualifier,
+                        referringDocument: resource.uri))
                 kinds.append(false)
                 continue
             }
             if let identifier = resolved as? EUUID {
                 identifiers.append(identifier)
-                proxies.append(ResourceProxy(uri: resource.uri, fragment: reference.fragment, qualifier: reference.qualifier))
+                proxies.append(
+                    ResourceProxy(
+                        uri: resource.uri, fragment: reference.fragment, qualifier: reference.qualifier,
+                        referringDocument: resource.uri))
                 kinds.append(true)
             } else if let proxy = resolved as? ResourceProxy {
-                proxies.append(ResourceProxy(uri: proxy.uri, fragment: proxy.fragment, qualifier: reference.qualifier))
+                proxies.append(
+                    ResourceProxy(
+                        uri: proxy.uri, fragment: proxy.fragment, qualifier: reference.qualifier,
+                        referringDocument: proxy.referringDocument))
                 kinds.append(false)
             } else if let target = resolved as? any EObject {
                 identifiers.append(target.id)
-                proxies.append(ResourceProxy(uri: resource.uri, fragment: reference.fragment, qualifier: reference.qualifier))
+                proxies.append(
+                    ResourceProxy(
+                        uri: resource.uri, fragment: reference.fragment, qualifier: reference.qualifier,
+                        referringDocument: resource.uri))
                 kinds.append(true)
             }
         }
@@ -1815,11 +1884,11 @@ public actor XMIParser {
             // Resolve relative URI
             let resolvedURI = resolveRelativeURI(uri, relativeTo: resource.uri)
 
-            return ResourceProxy(uri: resolvedURI, fragment: fragment)
+            return ResourceProxy(uri: resolvedURI, fragment: fragment, qualifier: nil, referringDocument: resource.uri)
         } else {
             // No fragment - reference to entire resource
             let resolvedURI = resolveRelativeURI(reference, relativeTo: resource.uri)
-            return ResourceProxy(uri: resolvedURI, fragment: "/")
+            return ResourceProxy(uri: resolvedURI, fragment: "/", qualifier: nil, referringDocument: resource.uri)
         }
     }
 
@@ -2242,6 +2311,30 @@ public actor XMIParser {
         if let href = element[CrossReferenceSyntax.hrefAttribute] { return href }
         guard let identifier = element[XMIDialectSyntax.idref] else { return nil }
         return String(CrossReferenceSyntax.fragmentSeparator) + identifier
+    }
+
+    /// The references that an element of an Ecore document holds in a reference feature.
+    ///
+    /// A reference feature is written as an attribute that holds its references, separated by
+    /// white space (`eSuperTypes="#//Named other.ecore#//Base"`), or as one child element in
+    /// reference style for each reference (`<eSuperTypes href="other.ecore#//Base"/>`, see
+    /// ``referenceText(of:)``), whose type attribute names the class of the target
+    /// (`<eType xsi:type="ecore:EClass" href="other.ecore#//Base"/>`). Both forms are read, the
+    /// attribute first, and denote the same references.
+    ///
+    /// - Parameters:
+    ///   - feature: The name of the reference feature.
+    ///   - element: The element that holds the feature.
+    /// - Returns: The references in the form of the attribute, which ``CrossReference/parseList(_:)``
+    ///   reads, or `nil` if the element holds the feature in neither form.
+    static func referenceList(_ feature: String, of element: XElement) -> String? {
+        var references = [element[feature]].compactMap { $0 }
+        guard element.firstChild != nil else { return references.first }
+        for child in element.children(feature) {
+            guard let reference = referenceText(of: child) else { continue }
+            references.append(typeQualifier(of: child).map { "\($0) \(reference)" } ?? reference)
+        }
+        return references.isEmpty ? nil : references.joined(separator: " ")
     }
 
     /// The registered metamodel of a namespace, or of the Eclipse namespace that stands for it.
